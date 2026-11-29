@@ -80,6 +80,17 @@ public class CourseController {
         query(request, Set.of("page", "size", "status")); noBody(request);
         return ok(service.list(actor.id(), number(request, "page", 0), number(request, "size", 20), request.getParameter("status")));
     }
+    @PutMapping("/{courseId}/meeting")
+    public ResponseEntity<?> updateMeeting(@AuthenticationPrincipal AccountPrincipal actor,@PathVariable String courseId,
+            @RequestBody Map<String,Object> fields,HttpServletRequest request) {
+        query(request,Set.of());return ok(service.updateMeeting(actor.id(),CourseInput.id(courseId),fields));
+    }
+    @GetMapping("/{courseId}/meeting")
+    public ResponseEntity<?> meeting(@AuthenticationPrincipal AccountPrincipal actor,@PathVariable String courseId,
+            HttpServletRequest request) throws IOException {
+        query(request,Set.of());noBody(request);
+        return ok(service.meeting(actor.id(),CourseInput.id(courseId)));
+    }
     @GetMapping("/{courseId}")
     public ResponseEntity<CourseDto> get(@AuthenticationPrincipal AccountPrincipal actor,
             @PathVariable String courseId, HttpServletRequest request) throws IOException {
@@ -117,14 +128,14 @@ public class CourseController {
         return ok(service.update(actor.id(), CourseInput.id(courseId), fields));
     }
     private static <T> ResponseEntity<T> ok(T body) { return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(body); }
-    static void query(HttpServletRequest request, Set<String> keys) {
+    public static void query(HttpServletRequest request, Set<String> keys) {
         if (!keys.containsAll(request.getParameterMap().keySet())
                 || request.getParameterMap().values().stream().anyMatch(v -> v.length != 1)) throw invalid();
     }
-    static void noBody(HttpServletRequest request) throws IOException {
+    public static void noBody(HttpServletRequest request) throws IOException {
         if (request.getInputStream().read() != -1) throw invalid();
     }
-    static int number(HttpServletRequest request, String key, int fallback) {
+    public static int number(HttpServletRequest request, String key, int fallback) {
         String value = request.getParameter(key); if (value == null) return fallback;
         if (!value.matches("[0-9]+")) throw invalid();
         try { return Integer.parseInt(value); } catch (NumberFormatException e) { throw invalid(); }

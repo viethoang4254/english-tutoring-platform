@@ -48,7 +48,7 @@ class ReconciliationPersistenceTests {
         String base=System.getenv("PAYMENT_TEST_URL");assertEquals("jdbc:postgresql://127.0.0.1:15442/task022c_payments",base);
         url=base.replace("/task022c_payments","/task022d_reconciliation");user=System.getenv("PAYMENT_TEST_USER");password=System.getenv("PAYMENT_TEST_PASSWORD");assertEquals("task022c_test",user);
         assertEquals(0,count("SELECT count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema')"));
-        assertEquals(11,Flyway.configure().dataSource(url,user,password).cleanDisabled(true).load().migrate().migrationsExecuted);
+        assertEquals(16,Flyway.configure().dataSource(url,user,password).cleanDisabled(true).load().migrate().migrationsExecuted);
         sql("INSERT INTO users(id,email,password_hash,full_name,role,email_verified,locked,created_at,updated_at) VALUES (1,'teacher@example.invalid','unused','Teacher','TEACHER',true,false,now(),now()),(2,'admin@example.invalid','unused','Admin','ADMIN',true,false,now(),now()),(3,'student@example.invalid','unused','Student','STUDENT',false,false,now(),now()),(4,'other@example.invalid','unused','Other','STUDENT',true,false,now(),now()),(5,'teacher2@example.invalid','unused','Other Teacher','TEACHER',true,false,now(),now())");
         sql("INSERT INTO teacher_applications(teacher_id,specialization,teaching_experience,introduction,status,submitted_at,reviewed_at,reviewed_by,created_at,updated_at) VALUES (1,'Test','Test','Test','APPROVED',now(),now(),2,now(),now()),(5,'Test','Test','Test','APPROVED',now(),now(),2,now(),now())");
         sql("INSERT INTO course_categories(id,name,created_at,updated_at) VALUES (100,'Reconciliation',now(),now())");
@@ -83,6 +83,176 @@ class ReconciliationPersistenceTests {
     long audits(PaymentDto p)throws Exception{return count("SELECT count(*) FROM payment_reconciliation_attempts WHERE payment_id="+p.id().value());}
     String state(PaymentDto p)throws Exception{return text("SELECT p.status||'/'||e.status FROM payments p JOIN enrollments e ON e.id=p.enrollment_id WHERE p.id="+p.id().value());}
     String snapshot(PaymentDto p)throws Exception{return text("SELECT to_jsonb(p)-'status'-'updated_at'-'confirmed_at' FROM payments p WHERE id="+p.id().value());}
+    @Test void calendarProjectionFollowsPaidAccessOwnershipAndSchedule() throws Exception {
+        var sync=context.getBean(com.englishlearning.features.googlecalendar.CalendarSyncStore.class);
+        var payment=create(3);
+        String session="SELECT id FROM sessions WHERE course_id="+course;
+        String events=" FROM user_session_calendar_events m JOIN personal_google_calendars d ON d.id=m.destination WHERE m.session_id=("+session+")";
+        sql("UPDATE sessions SET scheduled_start_at='2099-04-01 09:00:00+07',scheduled_end_at='2099-04-01 10:00:00+07' WHERE course_id="+course);
+        sql("UPDATE users SET email_verified=true WHERE id=3");
+        try {
+            sql("INSERT INTO google_calendar_connections(user_id,google_subject,google_email,granted_scopes,refresh_ciphertext,key_id,status,connected_at) SELECT id,'subject-'||id,email,'synthetic','synthetic','test','CONNECTED',now() FROM users WHERE id IN (1,3,4,5)");
+            sync.project();
+            assertEquals(1,count("SELECT count(*)"+events+" AND wanted AND d.user_id=1"));
+            assertEquals(0,count("SELECT count(*)"+events+" AND d.user_id IN (3,4,5)"));
+            assertEquals("SUCCESS",decide(payment,evidence(payment),false).outcome());
+            sync.project();
+            assertEquals(1,count("SELECT count(*)"+events+" AND wanted AND d.user_id=3"));
+            String event=text("SELECT event_id"+events+" AND d.user_id=3");
+            sql("UPDATE sessions SET scheduled_start_at=scheduled_start_at+interval '1 day',scheduled_end_at=scheduled_end_at+interval '1 day' WHERE course_id="+course);
+            sync.project();sync.project();
+            assertEquals(event,text("SELECT event_id"+events+" AND d.user_id=3"));
+            assertEquals(2,count("SELECT revision"+events+" AND d.user_id=3"));
+            // A delayed projector must update existing mappings even after the session ended.
+            sql("UPDATE sessions SET scheduled_start_at='2000-04-01 09:00:00+07',scheduled_end_at='2000-04-01 10:00:00+07' WHERE course_id="+course);
+            sync.project();
+            assertEquals(event,text("SELECT event_id"+events+" AND d.user_id=3"));
+            assertEquals(3,count("SELECT revision"+events+" AND d.user_id=3"));
+            assertEquals(1,count("SELECT count(*)"+events+" AND d.user_id=3 AND (desired->>'start')::numeric=(SELECT extract(epoch FROM scheduled_start_at) FROM sessions WHERE course_id="+course+")"));
+            String studentMapping=" WHERE destination=(SELECT id FROM personal_google_calendars WHERE user_id=3) AND session_id=("+session+")";
+            sql("UPDATE personal_google_calendars SET calendar_id='student-fixture',provisioning='READY' WHERE user_id=3");
+            sql("UPDATE user_session_calendar_events SET applied_revision=revision,last_success=now()"+studentMapping);
+            sync.project();
+            assertEquals(3,count("SELECT revision FROM user_session_calendar_events"+studentMapping));
+            sql("UPDATE sessions SET scheduled_start_at='2099-04-02 09:00:00+07',scheduled_end_at='2099-04-02 10:00:00+07' WHERE course_id="+course);
+            sync.project();
+            verifyReminderUpgrade(sync,session,studentMapping,event);
+            sql("UPDATE users SET locked=true WHERE id=3");sync.project();
+            assertEquals(0,count("SELECT count(*)"+events+" AND wanted AND d.user_id=3"));
+            sql("UPDATE users SET locked=false WHERE id=3");sync.project();
+            assertEquals(1,count("SELECT count(*)"+events+" AND wanted AND d.user_id=3"));
+            sql("UPDATE enrollments SET status='CANCELLED' WHERE id="+payment.enrollmentId().value());sync.project();
+            assertEquals(0,count("SELECT count(*)"+events+" AND wanted AND d.user_id=3"));
+            sql("UPDATE enrollments SET status='ACTIVE' WHERE id="+payment.enrollmentId().value());sync.project();
+            sql("UPDATE courses SET status='CANCELLED' WHERE id="+course);sync.project();
+            assertEquals(0,count("SELECT count(*)"+events+" AND wanted"));
+            sql("UPDATE courses SET status='PUBLISHED' WHERE id="+course);sync.project();
+            assertEquals(2,count("SELECT count(*)"+events+" AND wanted"));
+            sql("UPDATE sessions SET status='CANCELLED' WHERE course_id="+course);sync.project();
+            assertEquals(0,count("SELECT count(*)"+events+" AND wanted"));
+            assertEquals("CONFIRMED/ACTIVE",state(payment));
+        } finally {
+            sql("DELETE FROM user_session_calendar_events");sql("DELETE FROM personal_google_calendars");
+            sql("DELETE FROM google_calendar_connections");
+            sql("UPDATE users SET locked=false,email_verified=false WHERE id=3");
+        }
+    }
+
+    private void verifyReminderUpgrade(com.englishlearning.features.googlecalendar.CalendarSyncStore sync,
+                                      String session,String mapping,String originalEvent) throws Exception {
+        String row=" FROM user_session_calendar_events"+mapping;
+        long prior=count("SELECT revision"+row);
+        // Simulate a future event that was successfully delivered by the previous release.
+        sql("UPDATE user_session_calendar_events SET applied_revision=revision,last_success=now()"+mapping);
+        sync.project();
+        sync.project();
+        assertEquals(prior+1,count("SELECT revision"+row));
+        assertEquals(originalEvent,text("SELECT event_id"+row));
+        // Claim this fixture first even when another course also has a pending delivery.
+        sql("UPDATE user_session_calendar_events SET next_attempt='-infinity'"+mapping);
+        var job=sync.claim();
+        assertNotNull(job);
+        assertTrue(sync.current(job));
+        sync.finish(job,"PROVIDER_UNAVAILABLE",false,0);
+        sync.project();
+        assertEquals(8,count("SELECT attempts"+row));
+        assertEquals(0,count("SELECT count(*)"+row+" AND desired->>'popupMinutes' IS NOT NULL"));
+        sync.retry(3);
+        sql("UPDATE user_session_calendar_events SET next_attempt='-infinity'"+mapping);
+        job=sync.claim();
+        assertNotNull(job);
+        assertTrue(sync.current(job));
+        sync.finish(job,null,false,0);
+        sql("INSERT INTO calendar_sync_changes(entity,entity_id) VALUES ('session',("+session+"))");
+        sync.project();
+        sync.project();
+        assertEquals("15",text("SELECT desired->>'popupMinutes'"+row));
+        assertEquals(prior+1,count("SELECT revision"+row));
+        assertEquals(prior+1,count("SELECT applied_revision"+row));
+        assertEquals(originalEvent,text("SELECT event_id"+row));
+    }
+    @Test void teacherInvitationSnapshotUsesPaidOwnedCourseWithoutStudentOAuth() throws Exception {
+        var sync=context.getBean(com.englishlearning.features.googlecalendar.CalendarSyncStore.class);
+        var payment=create(3);
+        sql("UPDATE sessions SET scheduled_start_at=now()+interval '2 days',scheduled_end_at=now()+interval '3 days' WHERE course_id="+course);
+        sql("UPDATE users SET email_verified=true WHERE id=3");
+        try {
+            sql("INSERT INTO google_calendar_connections(user_id,google_subject,google_email,granted_scopes,refresh_ciphertext,key_id,status,connected_at) SELECT id,'subject-'||id,email,'synthetic','synthetic','test','CONNECTED',now() FROM users WHERE id IN (1,5)");
+            String mapping=" FROM user_session_calendar_events WHERE session_id=(SELECT id FROM sessions WHERE course_id="+course+")";
+            assertThrows(com.englishlearning.features.googlecalendar.GoogleFailure.class,()->sync.requestInvitations(5,course));
+            assertThrows(com.englishlearning.features.googlecalendar.GoogleFailure.class,()->sync.courseOverview(5,course));
+            assertEquals(0,sync.courseOverview(1,course).eligibleStudents());
+            assertEquals(1,sync.courseOverview(1,course).sessions().size());
+            sync.requestInvitations(1,course);
+            assertEquals("[]",text("SELECT desired->'attendees'"+mapping));
+            String event=text("SELECT event_id"+mapping);
+            sql("UPDATE personal_google_calendars SET calendar_id='teacher-managed@example.invalid',provisioning='READY' WHERE user_id=1");
+            assertEquals("SUCCESS",decide(payment,evidence(payment),false).outcome());
+            sync.project();
+            assertEquals("student@example.invalid",text("SELECT desired->'attendees'->>0"+mapping));
+            assertEquals(1,count("SELECT jsonb_array_length(desired->'attendees')"+mapping));
+            long paidCourse=course;
+            createCourse(1);
+            sql("UPDATE sessions SET scheduled_start_at=now()+interval '2 days',scheduled_end_at=now()+interval '3 days' WHERE course_id="+course);
+            sync.requestInvitations(1,course);
+            assertEquals("[]",text("SELECT desired->'attendees' FROM user_session_calendar_events WHERE session_id=(SELECT id FROM sessions WHERE course_id="+course+")"));
+            long otherCourse=course;
+            course=paidCourse;
+            long revision=count("SELECT revision"+mapping);
+            var pool=Executors.newFixedThreadPool(2);
+            var go=new CountDownLatch(1);
+            Callable<Void> request=()->{go.await();sync.requestInvitations(1,paidCourse);return null;};
+            try{
+                var one=pool.submit(request);var two=pool.submit(request);go.countDown();
+                one.get(10,TimeUnit.SECONDS);two.get(10,TimeUnit.SECONDS);
+            }finally{go.countDown();pool.shutdownNow();}
+            sync.project();
+            assertEquals(event,text("SELECT event_id"+mapping));
+            assertEquals(revision,count("SELECT revision"+mapping));
+            assertEquals(1,sync.invitationStatus(1,course).pending());
+            assertEquals(1,sync.courseOverview(1,course).eligibleStudents());
+            assertEquals("PENDING",sync.courseOverview(1,course).sessions().get(0).syncState());
+            assertEquals(0,sync.invitationStatus(1,course).synchronizedSessions());
+            sql("UPDATE enrollments SET status='CANCELLED' WHERE id="+payment.enrollmentId().value());
+            sync.project();
+            assertEquals("[]",text("SELECT desired->'attendees'"+mapping));
+            sql("UPDATE enrollments SET status='ACTIVE' WHERE id="+payment.enrollmentId().value());
+            // Drop only the disposable invalidation to exercise the bounded periodic fallback.
+            sql("DELETE FROM calendar_sync_changes WHERE entity='user' AND entity_id=3");
+            sql("UPDATE calendar_invitation_courses SET next_review=now() WHERE course_id="+course);
+            sync.project();
+            assertEquals("student@example.invalid",text("SELECT desired->'attendees'->>0"+mapping));
+            sql("UPDATE sessions SET scheduled_start_at=scheduled_start_at+interval '1 hour' WHERE course_id="+course);
+            sync.project();
+            assertEquals(event,text("SELECT event_id"+mapping));
+            sql("UPDATE sessions SET status='CANCELLED' WHERE course_id="+course);
+            sync.project();assertEquals(0,count("SELECT count(*)"+mapping+" AND wanted"));
+            sql("UPDATE sessions SET status='SCHEDULED' WHERE course_id="+course);
+            sync.project();assertEquals(event,text("SELECT event_id"+mapping));
+            sql("UPDATE courses SET status='CANCELLED' WHERE id="+course);
+            sync.project();assertEquals(0,count("SELECT count(*)"+mapping+" AND wanted"));
+            var google=context.getBean(com.englishlearning.features.googlecalendar.GoogleStore.class);
+            assertEquals(Boolean.TRUE,google.transaction(()->{google.lock(1);return google.cleanupPending(1,"subject-1");}));
+            sql("UPDATE google_calendar_connections SET status='RECONNECT_REQUIRED',refresh_ciphertext=NULL,key_id=NULL WHERE user_id=1");
+            sql("UPDATE google_calendar_connections SET status='CONNECTED',refresh_ciphertext='synthetic',key_id='test' WHERE user_id=1");
+            sync.project();
+            assertEquals(Boolean.TRUE,google.transaction(()->{google.lock(1);return google.cleanupPending(1,"subject-1");}));
+            assertEquals(0,count("SELECT count(*) FROM user_session_calendar_events WHERE invitation_course_id="+otherCourse+" AND wanted"));
+            // Fixtures have no provider. Model completed tombstones, then verify a new
+            // opt-in with no future sessions still requires two distinct disconnect actions.
+            sql("UPDATE user_session_calendar_events SET applied_revision=revision WHERE invitation_course_id IS NOT NULL AND NOT wanted");
+            assertEquals(Boolean.FALSE,google.transaction(()->{google.lock(1);return google.cleanupPending(1,"subject-1");}));
+            sql("UPDATE sessions SET status='CANCELLED' WHERE course_id="+otherCourse);
+            sync.requestInvitations(1,otherCourse);
+            assertEquals(Boolean.TRUE,google.transaction(()->{google.lock(1);return google.cleanupPending(1,"subject-1");}));
+            assertTrue(google.cleaning(1,"subject-1"));
+            assertEquals(Boolean.FALSE,google.transaction(()->{google.lock(1);return google.cleanupPending(1,"subject-1");}));
+            course=otherCourse;
+        } finally {
+            sql("DELETE FROM user_session_calendar_events");sql("DELETE FROM personal_google_calendars");
+            sql("DELETE FROM google_calendar_connections");sql("UPDATE users SET email_verified=false WHERE id=3");
+        }
+    }
     @Test void onTimeActivationSnapshotsHistoryAndNoProviderEvidence()throws Exception {
         var p=create(3);String snapshot=snapshot(p);
         long enrollment=p.enrollmentId().value();
@@ -139,7 +309,9 @@ class ReconciliationPersistenceTests {
     @Test void newerPendingObligationIsUntouchedThenExpiredConflictCanRetry()throws Exception {
         var old=create(3);var e=evidence(old);CLOCK.now=old.expiresAt();enrollments.renew(3,old.enrollmentId().value());var newer=payments.create(3,old.enrollmentId().value()).payment();
         String before=snapshot(newer);assertEquals("CONFLICTING_PAYMENT",decide(old,e,true).failureReason());assertEquals(before,snapshot(newer));assertEquals("PENDING/PENDING",state(newer));
-        CLOCK.now=newer.expiresAt();payments.get(3,newer.id().value());
+        CLOCK.now=newer.expiresAt();
+        assertEquals("EXPIRED",payments.get(3,newer.id().value()).status());
+        assertEquals("PENDING/PENDING",state(newer));
         assertEquals("SUCCESS",decide(old,e,true).outcome());assertEquals("EXPIRED/ACTIVE",state(newer));
     }
     @Test void newerConfirmedObligationPreventsOldConfirmation()throws Exception {

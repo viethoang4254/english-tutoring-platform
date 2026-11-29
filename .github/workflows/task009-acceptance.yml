@@ -1,6 +1,11 @@
 name: TASK-009 isolated acceptance
 on:
   workflow_dispatch:
+    inputs:
+      package_after_run:
+        description: Optional successful TASK-009 run ID for this same revision to produce the Windows TEST package
+        required: false
+        type: string
 permissions:
   contents: read
 jobs:
@@ -19,6 +24,8 @@ jobs:
         with:
           python-version: '3.11'
       - run: python ci/task009/run.py prepare
+      - name: Verify sanitized SMTP diagnostics
+        run: python -m unittest discover -s ci/task009 -p 'test_smtp_diagnostics.py'
       - run: python ci/task009/run.py smtp
       - run: python ci/task009/run.py smtp-test
       - if: always()
@@ -80,10 +87,15 @@ jobs:
         working-directory: frontend
       - run: npm run lint
         working-directory: frontend
-      - run: node --test --test-concurrency=1 tests/api.spec.ts tests/browser-api.spec.ts tests/vi.spec.ts tests/session-input.spec.ts tests/receiving.spec.ts
+      - run: node --test --test-concurrency=1 tests/api.spec.ts tests/browser-api.spec.ts tests/vi.spec.ts tests/session-input.spec.ts tests/receiving.spec.ts tests/drive-links.spec.ts
         working-directory: frontend
       - run: npm run build
         working-directory: frontend
+      - name: Teacher and Student assignment fixtures
+        run: npx playwright test --config=playwright.task009.config.ts tests/e2e/teacher-assignments.spec.ts tests/e2e/student-assignments.spec.ts
+        working-directory: frontend
+        env:
+          TASK009_EXPECTED_TESTS: '36'
       - run: python ci/task009/run.py database
       - run: python ci/task009/run.py smtp
       - run: python ci/task009/run.py backend
@@ -100,29 +112,77 @@ jobs:
         env:
           TASK009_EXPECTED_TESTS: '8'
       - run: python ci/task009/run.py resources
-      - name: Mocked Dashboard and Calendar regressions (58 cases)
+      - name: Teacher registration and account email verification (6 cases)
+        run: npx playwright test --config=playwright.task009.config.ts tests/e2e/account.spec.ts --grep @registration-verification
+        working-directory: frontend
+        env:
+          TASK009_EXPECTED_TESTS: '6'
+      - name: Mocked Dashboard and Calendar regressions (76 cases)
         run: npx playwright test --config=playwright.task009.config.ts tests/e2e/teacher-calendar.spec.ts tests/e2e/unified-dashboard.spec.ts tests/e2e/teacher-login.spec.ts tests/e2e/teacher-courses.spec.ts tests/e2e/teacher-sessions.spec.ts
         working-directory: frontend
         env:
-          TASK009_EXPECTED_TESTS: '58'
+          TASK009_EXPECTED_TESTS: '76'
       - run: python ci/task009/run.py resources
-      - name: Additional feature browser acceptance (108 cases)
+      - name: Admin user management and approval review (14 cases)
+        run: npx playwright test --config=playwright.task009.config.ts tests/e2e/admin-management.spec.ts
+        working-directory: frontend
+        env:
+          TASK009_EXPECTED_TESTS: '14'
+      - name: Admin course oversight acceptance (2 cases)
+        run: npx playwright test --config=playwright.task009.config.ts tests/e2e/admin-courses.spec.ts
+        working-directory: frontend
+        env:
+          TASK009_EXPECTED_TESTS: '2'
+      - name: Admin analytics acceptance (2 cases)
+        run: npx playwright test --config=playwright.task009.config.ts tests/e2e/admin-analytics.spec.ts
+        working-directory: frontend
+        env:
+          TASK009_EXPECTED_TESTS: '2'
+      - name: Additional feature browser acceptance (118 cases)
         run: npx playwright test --config=playwright.task009.config.ts tests/e2e/admin-categories.spec.ts tests/e2e/admin-dashboard.spec.ts tests/e2e/course-discovery.spec.ts tests/e2e/course-registration.spec.ts tests/e2e/student-dashboard.spec.ts tests/e2e/teacher-dashboard.spec.ts
         working-directory: frontend
         env:
-          TASK009_EXPECTED_TESTS: '108'
+          TASK009_EXPECTED_TESTS: '118'
       - run: python ci/task009/run.py resources
-      - name: Receiving account submission and review (30 cases)
+      - name: Teacher and Student Google OAuth acceptance
+        run: npx playwright test --config=playwright.task009.config.ts tests/e2e/google-calendar.spec.ts
+        working-directory: frontend
+        env:
+          TASK009_EXPECTED_TESTS: '38'
+      - name: Google Calendar synchronization acceptance
+        working-directory: frontend
+        run: npx playwright test --config=playwright.task009.config.ts tests/e2e/calendar-sync.spec.ts
+        env:
+          TASK009_EXPECTED_TESTS: '20'
+      - name: Protected meeting access (14 cases)
+        run: npx playwright test --config=playwright.task009.config.ts tests/e2e/meeting-access.spec.ts
+        working-directory: frontend
+        env:
+          TASK009_EXPECTED_TESTS: '14'
+      - run: python ci/task009/run.py resources
+      - name: Student Calendar acceptance (24 cases)
+        run: npx playwright test --config=playwright.task009.config.ts tests/e2e/student-calendar.spec.ts
+        working-directory: frontend
+        env:
+          TASK009_EXPECTED_TESTS: '24'
+      - run: python ci/task009/run.py resources
+      - name: Receiving account submission and review (38 cases)
         run: npx playwright test --config=playwright.task009.config.ts tests/e2e/receiving-accounts.spec.ts
         working-directory: frontend
         env:
-          TASK009_EXPECTED_TESTS: '30'
+          TASK009_EXPECTED_TESTS: '38'
       - run: python ci/task009/run.py resources
-      - name: Enrollment management browser acceptance (30 cases)
+      - name: Enrollment management browser acceptance (48 cases)
         run: npx playwright test --config=playwright.task009.config.ts tests/e2e/student-enrollments.spec.ts
         working-directory: frontend
         env:
-          TASK009_EXPECTED_TESTS: '30'
+          TASK009_EXPECTED_TESTS: '48'
+      - run: python ci/task009/run.py resources
+      - name: Checkout browser acceptance (36 cases)
+        run: npx playwright test --config=playwright.task009.config.ts tests/e2e/course-checkout.spec.ts
+        working-directory: frontend
+        env:
+          TASK009_EXPECTED_TESTS: '36'
       - run: python ci/task009/run.py resources
       - name: Live Calendar and course publication acceptance (4 cases)
         run: npx playwright test --config=playwright.task009.config.ts tests/live/calendar.spec.ts tests/live/course-publication.spec.ts
@@ -138,3 +198,364 @@ jobs:
           path: ${{ runner.temp }}/task009/reports/*.json
           retention-days: 7
           if-no-files-found: warn
+
+  ui-review-screenshots:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      NEXT_PUBLIC_API_ORIGIN: http://127.0.0.1:8081
+      NODE_OPTIONS: --max-old-space-size=1536
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: '24'
+      - run: npm install --global npm@11.19.0
+      - run: npm ci
+        working-directory: frontend
+      - run: npx playwright install --with-deps chromium
+        working-directory: frontend
+      - run: npm run build
+        working-directory: frontend
+      - name: Capture synthetic desktop and mobile review pages
+        working-directory: frontend
+        run: npx playwright test --config=playwright.task009.config.ts --grep @ui-review
+        env:
+          TASK009_EXPECTED_TESTS: '8'
+          TASK009_UI_IMAGES: ${{ runner.temp }}/ui-review
+      - name: Verify ten full-page screenshots
+        run: |
+          for page in teacher-dashboard landing student-dashboard admin-categories course-detail; do
+            for viewport in desktop mobile; do
+              test -s "$RUNNER_TEMP/ui-review/$page-$viewport.png"
+            done
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ !cancelled() }}
+        with:
+          name: ui-review-screenshots
+          path: ${{ runner.temp }}/ui-review/*.png
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: Capture checkout states with synthetic fixtures
+        if: ${{ !cancelled() }}
+        working-directory: frontend
+        run: npx playwright test --config=playwright.task009.config.ts --grep @checkout-review
+        env:
+          TASK009_EXPECTED_TESTS: '2'
+          TASK009_UI_IMAGES: ${{ runner.temp }}/checkout-review
+      - name: Verify six checkout PNGs
+        if: ${{ !cancelled() }}
+        shell: python
+        run: |
+          import os, pathlib, struct
+          root = pathlib.Path(os.environ['RUNNER_TEMP']) / 'checkout-review'
+          for page in ('enrollment-confirmation', 'vietqr-payment', 'payment-confirmed'):
+              for viewport, width in (('desktop', 1440), ('mobile', 390)):
+                  data = (root / f'{page}-{viewport}.png').read_bytes()
+                  assert data[:8] == b'\x89PNG\r\n\x1a\n'
+                  w, h = struct.unpack('>II', data[16:24])
+                  assert w == width and h > 0
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ !cancelled() }}
+        with:
+          name: checkout-review-screenshots
+          path: ${{ runner.temp }}/checkout-review/*.png
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Capture enrolled Student Calendar with synthetic API fixtures
+        if: ${{ !cancelled() }}
+        working-directory: frontend
+        run: npx playwright test --config=playwright.task009.config.ts --grep @student-calendar-review
+        env:
+          TASK009_EXPECTED_TESTS: '2'
+          TASK009_UI_IMAGES: ${{ runner.temp }}/student-calendar-review
+      - name: Verify four Student Calendar PNGs
+        if: ${{ !cancelled() }}
+        shell: python
+        run: |
+          import os, pathlib, struct
+          root = pathlib.Path(os.environ['RUNNER_TEMP']) / 'student-calendar-review'
+          for page in ('student-calendar', 'student-calendar-changes'):
+              for viewport, width in (('desktop', 1440), ('mobile', 390)):
+                  data = (root / f'{page}-{viewport}.png').read_bytes()
+                  assert data[:8] == b'\x89PNG\r\n\x1a\n'
+                  w, h = struct.unpack('>II', data[16:24])
+                  assert w == width and h > 0
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ !cancelled() }}
+        with:
+          name: student-calendar-review-screenshots
+          path: ${{ runner.temp }}/student-calendar-review/*.png
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Capture protected Meet actions with synthetic API fixtures
+        if: ${{ !cancelled() }}
+        working-directory: frontend
+        run: npx playwright test --config=playwright.task009.config.ts --grep @meeting-review
+        env:
+          TASK009_EXPECTED_TESTS: '4'
+          TASK009_UI_IMAGES: ${{ runner.temp }}/meeting-review
+      - name: Verify four Meet access PNGs
+        if: ${{ !cancelled() }}
+        shell: python
+        run: |
+          import os, pathlib, struct
+          root = pathlib.Path(os.environ['RUNNER_TEMP']) / 'meeting-review'
+          for page in ('student-meeting', 'teacher-meeting'):
+              for viewport, width in (('desktop', 1440), ('mobile', 390)):
+                  data = (root / f'{page}-{viewport}.png').read_bytes()
+                  assert data[:8] == b'\x89PNG\r\n\x1a\n'
+                  w, h = struct.unpack('>II', data[16:24])
+                  assert w == width and h > 0
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ !cancelled() }}
+        with:
+          name: meeting-review-screenshots
+          path: ${{ runner.temp }}/meeting-review/*.png
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Capture Admin course oversight
+        id: capture_admin_courses
+        if: ${{ !cancelled() }}
+        working-directory: frontend
+        run: npx playwright test --config=playwright.task009.config.ts --grep @admin-courses
+        env:
+          TASK009_EXPECTED_TESTS: '2'
+          TASK009_UI_IMAGES: ${{ runner.temp }}/admin-course-review
+      - name: Verify Admin course PNGs
+        id: verify_admin_courses
+        if: ${{ !cancelled() && steps.capture_admin_courses.outcome == 'success' }}
+        shell: python
+        run: |
+          import os, pathlib, struct
+          root = pathlib.Path(os.environ['RUNNER_TEMP']) / 'admin-course-review'
+          for page in ('admin-course-directory', 'admin-course-detail'):
+              for viewport, width in (('desktop', 1440), ('mobile', 390)):
+                  data = (root / f'{page}-{viewport}.png').read_bytes()
+                  assert data[:8] == b'\x89PNG\r\n\x1a\n'
+                  w, h = struct.unpack('>II', data[16:24])
+                  assert w == width and h > 0
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ !cancelled() && steps.verify_admin_courses.outcome == 'success' }}
+        with:
+          name: admin-course-review-screenshots
+          path: ${{ runner.temp }}/admin-course-review/*.png
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Capture Admin analytics
+        id: capture_admin_analytics
+        if: ${{ !cancelled() }}
+        working-directory: frontend
+        run: npx playwright test --config=playwright.task009.config.ts --grep @admin-analytics
+        env:
+          TASK009_EXPECTED_TESTS: '2'
+          TASK009_UI_IMAGES: ${{ runner.temp }}/admin-analytics-review
+      - name: Verify Admin analytics PNGs
+        id: verify_admin_analytics
+        if: ${{ !cancelled() && steps.capture_admin_analytics.outcome == 'success' }}
+        shell: python
+        run: |
+          import os, pathlib, struct
+          root = pathlib.Path(os.environ['RUNNER_TEMP']) / 'admin-analytics-review'
+          for page in ('admin-dashboard', 'admin-payment-statistics'):
+              for viewport, width in (('desktop', 1440), ('mobile', 390)):
+                  data = (root / f'{page}-{viewport}.png').read_bytes()
+                  assert data[:8] == b'\x89PNG\r\n\x1a\n'
+                  w, h = struct.unpack('>II', data[16:24])
+                  assert w == width and h > 0
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ !cancelled() && steps.verify_admin_analytics.outcome == 'success' }}
+        with:
+          name: admin-analytics-review-screenshots
+          path: ${{ runner.temp }}/admin-analytics-review/*.png
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Capture public-pages with synthetic fixtures
+        id: capture_public_pages
+        if: ${{ !cancelled() }}
+        working-directory: frontend
+        run: npx playwright test --config=playwright.task009.config.ts --grep @public-pages
+        env:
+          TASK009_EXPECTED_TESTS: '2'
+          TASK009_UI_IMAGES: ${{ runner.temp }}/public-pages-review
+      - name: Verify public-pages PNGs
+        id: verify_public_pages
+        if: ${{ !cancelled() && steps.capture_public_pages.outcome == 'success' }}
+        shell: python
+        run: |
+          import os, pathlib, struct
+          root = pathlib.Path(os.environ['RUNNER_TEMP']) / 'public-pages-review'
+          for page in ('about', 'contact'):
+              for viewport, width in (('desktop', 1440), ('mobile', 390)):
+                  data = (root / f'{page}-{viewport}.png').read_bytes()
+                  assert data[:8] == b'\x89PNG\r\n\x1a\n'
+                  w, h = struct.unpack('>II', data[16:24])
+                  assert w == width and h > 0
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ !cancelled() && steps.verify_public_pages.outcome == 'success' }}
+        with:
+          name: public-pages-review-screenshots
+          path: ${{ runner.temp }}/public-pages-review/*.png
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Capture demo-courses with synthetic fixtures
+        id: capture_demo_courses
+        if: ${{ !cancelled() }}
+        working-directory: frontend
+        run: npx playwright test --config=playwright.task009.config.ts --grep @demo-courses
+        env:
+          TASK009_EXPECTED_TESTS: '2'
+          TASK009_UI_IMAGES: ${{ runner.temp }}/demo-courses-review
+      - name: Verify demo-courses PNGs
+        id: verify_demo_courses
+        if: ${{ !cancelled() && steps.capture_demo_courses.outcome == 'success' }}
+        shell: python
+        run: |
+          import os, pathlib, struct
+          root = pathlib.Path(os.environ['RUNNER_TEMP']) / 'demo-courses-review'
+          for page in ('course-discovery', 'demo-course-detail', 'student-course-roadmap'):
+              for viewport, width in (('desktop', 1440), ('mobile', 390)):
+                  data = (root / f'{page}-{viewport}.png').read_bytes()
+                  assert data[:8] == b'\x89PNG\r\n\x1a\n'
+                  w, h = struct.unpack('>II', data[16:24])
+                  assert w == width and h > 0
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ !cancelled() && steps.verify_demo_courses.outcome == 'success' }}
+        with:
+          name: demo-courses-review-screenshots
+          path: ${{ runner.temp }}/demo-courses-review/*.png
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Capture Admin management with synthetic fixtures
+        id: capture_admin_management
+        if: ${{ !cancelled() }}
+        working-directory: frontend
+        run: npx playwright test --config=playwright.task009.config.ts --grep @admin-management
+        env:
+          TASK009_EXPECTED_TESTS: '8'
+          TASK009_UI_IMAGES: ${{ runner.temp }}/admin-management-review
+      - name: Verify Admin management PNGs
+        id: verify_admin_management
+        if: ${{ !cancelled() && steps.capture_admin_management.outcome == 'success' }}
+        shell: python
+        run: |
+          import os, pathlib, struct
+          root = pathlib.Path(os.environ['RUNNER_TEMP']) / 'admin-management-review'
+          for page in ('admin-users', 'admin-teacher-history', 'admin-bank-approval'):
+              for viewport, width in (('desktop', 1440), ('mobile', 390)):
+                  data = (root / f'{page}-{viewport}.png').read_bytes()
+                  assert data[:8] == b'\x89PNG\r\n\x1a\n'
+                  w, h = struct.unpack('>II', data[16:24])
+                  assert w == width and h > 0
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ !cancelled() && steps.verify_admin_management.outcome == 'success' }}
+        with:
+          name: admin-management-review-screenshots
+          path: ${{ runner.temp }}/admin-management-review/*.png
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Capture Teacher course management and roster with synthetic API fixtures
+        id: capture_course_invitations
+        if: ${{ !cancelled() }}
+        working-directory: frontend
+        run: npx playwright test --config=playwright.task009.config.ts --grep "@course-invitations|@course-roster"
+        env:
+          TASK009_EXPECTED_TESTS: '4'
+          TASK009_UI_IMAGES: ${{ runner.temp }}/course-invitations-review
+      - name: Verify six Teacher course management PNGs
+        id: verify_course_invitations
+        if: ${{ !cancelled() && steps.capture_course_invitations.outcome == 'success' }}
+        shell: python
+        run: |
+          import os, pathlib, struct
+          root = pathlib.Path(os.environ['RUNNER_TEMP']) / 'course-invitations-review'
+          for page in ('teacher-course-overview', 'teacher-course-roster', 'teacher-course-invitations'):
+              for viewport, width in (('desktop', 1440), ('mobile', 390)):
+                  data = (root / f'{page}-{viewport}.png').read_bytes()
+                  assert data[:8] == b'\x89PNG\r\n\x1a\n'
+                  w, h = struct.unpack('>II', data[16:24])
+                  assert w == width and h > 0
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ !cancelled() && steps.verify_course_invitations.outcome == 'success' }}
+        with:
+          name: course-invitations-review-screenshots
+          path: ${{ runner.temp }}/course-invitations-review/*.png
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Capture Google connection states with synthetic fixtures
+        if: ${{ !cancelled() }}
+        working-directory: frontend
+        run: npx playwright test --config=playwright.task009.config.ts --grep @google-review
+        env:
+          TASK009_EXPECTED_TESTS: '10'
+          TASK009_UI_IMAGES: ${{ runner.temp }}/google-review
+      - name: Verify Teacher and Student Google connection PNGs
+        if: ${{ !cancelled() }}
+        shell: python
+        run: |
+          import os, pathlib, struct
+          root = pathlib.Path(os.environ['RUNNER_TEMP']) / 'google-review'
+          for page in ('teacher-google-disconnected', 'teacher-google-return', 'teacher-google-connected',
+                       'student-google-optional-disconnected', 'student-google-optional-connected', 'student-google-return'):
+              for viewport, width in (('desktop', 1440), ('mobile', 390)):
+                  data = (root / f'{page}-{viewport}.png').read_bytes()
+                  assert data[:8] == b'\x89PNG\r\n\x1a\n'
+                  w, h = struct.unpack('>II', data[16:24])
+                  assert w == width and h > 0
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ !cancelled() }}
+        with:
+          name: google-calendar-review-screenshots
+          path: ${{ runner.temp }}/google-review/*.png
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Capture Google synchronization states with synthetic fixtures
+        if: ${{ !cancelled() }}
+        working-directory: frontend
+        run: npx playwright test --config=playwright.task009.config.ts --grep @calendar-sync-review
+        env:
+          TASK009_EXPECTED_TESTS: '12'
+          TASK009_UI_IMAGES: ${{ runner.temp }}/calendar-sync-review
+      - name: Verify Teacher and Student Calendar synchronization PNGs
+        if: ${{ !cancelled() }}
+        shell: python
+        run: |
+          import os, pathlib, struct
+          root = pathlib.Path(os.environ['RUNNER_TEMP']) / 'calendar-sync-review'
+          for page in ('teacher-sync-synced', 'teacher-sync-pending', 'teacher-sync-failed',
+                       'student-sync-synced', 'student-sync-pending', 'student-sync-failed'):
+              for viewport, width in (('desktop', 1440), ('mobile', 390)):
+                  data = (root / f'{page}-{viewport}.png').read_bytes()
+                  assert data[:8] == b'\x89PNG\r\n\x1a\n'
+                  w, h = struct.unpack('>II', data[16:24])
+                  assert w == width and h > 0
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ !cancelled() }}
+        with:
+          name: google-calendar-sync-review-screenshots
+          path: ${{ runner.temp }}/calendar-sync-review/*.png
+          retention-days: 7
+          if-no-files-found: error
+
+  windows-test-package:
+    if: inputs.package_after_run != ''
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/google-test-package.yml
+    with:
+      acceptance_run_id: ${{ inputs.package_after_run }}

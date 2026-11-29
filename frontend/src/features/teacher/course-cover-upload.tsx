@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { ApiRequestError, apiRequest } from "../../lib/api";
+import { Icon } from "../../components/site-shell";
 import { safeMessage, type Session } from "../auth/browser-api";
 
 export function CourseCoverUpload({id,session}:{id:string;session:Session}) {
@@ -26,6 +27,7 @@ export function CourseCoverUpload({id,session}:{id:string;session:Session}) {
 
   async function submit(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if(busy)return;
     const form = event.currentTarget;
     const data = new FormData(form);
     const image = data.get("image");
@@ -40,6 +42,8 @@ export function CourseCoverUpload({id,session}:{id:string;session:Session}) {
     finally {setBusy(false);}
   }
   return <form onSubmit={submit}><fieldset disabled={busy}><legend>Ảnh bìa khóa học</legend>
+    <p>Ảnh bìa tùy chọn. Khóa học chưa có ảnh sử dụng biểu tượng mặc định.</p>
+    {!preview&&<div aria-label="Ảnh bìa mặc định" style={{padding:"1.5rem",background:"var(--ui-accent-soft)",borderRadius:".75rem"}}><Icon kind="book"/></div>}
     {preview && <img src={preview} alt="Ảnh bìa hiện tại" style={{width:"min(100%,24rem)",aspectRatio:"16/9",objectFit:"cover"}}/>}
     <label>Chọn ảnh PNG hoặc JPEG (tối đa 5 MiB)<input type="file" name="image" accept="image/png,image/jpeg" required/></label>
     <button className="ui-button ui-button-secondary">{busy ? "Đang tải…" : "Lưu ảnh bìa"}</button>

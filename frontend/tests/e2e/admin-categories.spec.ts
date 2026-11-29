@@ -1,3 +1,4 @@
+import { captureReview } from "../support/ui-review";
 import { test, expect, type Page } from "@playwright/test";
 
 async function open(page: Page) {
@@ -13,12 +14,12 @@ async function open(page: Page) {
   await page.getByLabel("Mật khẩu", { exact: true }).fill("fixture-password");
   await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/dashboard$/);
-  if (page.viewportSize()!.width < 900) await page.getByRole("button", { name: "Điều hướng quản trị", exact: true }).click();
-  await page.getByRole("button", { name: "Quản lý danh mục", exact: true }).click();
+  if (page.viewportSize()!.width < 900) await page.locator("[data-dashboard-toggle]").click();
+  await page.getByRole("link", { name: "Quản lý danh mục", exact: true }).click();
 }
 const item = { id: "9007199254740993", name: "Giao tiếp", active: true, createdAt: "2026-10-22T00:00:00Z", updatedAt: "2026-10-22T00:00:00Z" };
 
-test("Category create rename status pagination filter and responsive layout", async ({ page }, info) => {
+test("@ui-review Category create rename status pagination filter and responsive layout", async ({ page }, info) => {
   await open(page);
   let current = { ...item };
   const writes: unknown[] = [];
@@ -35,6 +36,7 @@ test("Category create rename status pagination filter and responsive layout", as
   });
   await page.getByRole("button", { name: "Tải lại danh sách" }).click();
   await expect(page.getByText("Giao tiếp", { exact: true })).toBeVisible();
+  await captureReview(page, info, "admin-categories");
   await page.getByRole("button", { name: "Trang sau" }).click();
   await expect(page.getByText("Không có danh mục trên trang này.")).toBeVisible();
   await page.getByRole("button", { name: "Trang trước" }).click();
@@ -54,6 +56,30 @@ test("Category create rename status pagination filter and responsive layout", as
   await page.screenshot({ path: info.outputPath("categories.png"), fullPage: true });
   await page.getByRole("combobox", { name: "Trạng thái" }).selectOption("false");
   await expect(page.getByText("Không có danh mục trên trang này.")).toBeVisible();
+});
+
+test("Category search filters on the server and persists through navigation", async ({ page }) => {
+  await open(page);
+  const requests: {page: string | null; search: string | null; active: string | null}[] = [];
+  await page.route("**/api/v1/admin/categories**", route => {
+    const params = new URL(route.request().url()).searchParams;
+    requests.push({ page: params.get("page"), search: params.get("search"), active: params.get("active") });
+    const currentPage = Number(params.get("page"));
+    return route.fulfill({ json: { items: [item], page: currentPage, size: 20, hasNext: currentPage === 0 } });
+  });
+  await page.getByRole("searchbox", { name: "Tìm danh mục" }).fill("  %_TOEIC  ");
+  await page.getByRole("button", { name: "Tìm kiếm" }).click();
+  await expect(page.getByText(item.name, { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Trang sau" }).click();
+  await expect(page.getByText("Trang 2", { exact: true })).toBeVisible();
+  await page.getByRole("combobox", { name: "Trạng thái" }).selectOption("true");
+  await expect(page.getByText("Trang 1", { exact: true })).toBeVisible();
+  await page.getByRole("searchbox", { name: "Tìm danh mục" }).fill("");
+  await page.getByRole("button", { name: "Tìm kiếm" }).click();
+  await expect.poll(() => requests).toEqual([
+    { page: "0", search: "%_TOEIC", active: null }, { page: "1", search: "%_TOEIC", active: null },
+    { page: "0", search: "%_TOEIC", active: "true" }, { page: "0", search: null, active: "true" },
+  ]);
 });
 
 test("Category validation conflict and uncertain outcomes never replay writes", async ({ page }) => {
@@ -90,7 +116,11 @@ for (const status of [401, 403, 503]) test(`Category handles HTTP ${status}`, as
   await page.getByRole("button", { name: "Tải lại danh sách" }).click();
   if (status === 401) await expect(page).toHaveURL(/\/login\?next=\/admin\/dashboard$/);
   else {
-    await expect(page.getByRole("alert")).toBeVisible();
+    const alert = page.getByRole("main").getByRole("alert");
+    await expect(alert).toBeVisible();
+    await expect(alert).toHaveText(status === 403
+      ? "Tài khoản hiện tại không được phép thực hiện thao tác này."
+      : "Dịch vụ tạm thời không khả dụng hoặc chưa xác nhận được kết quả.");
     await expect(page.getByRole("button", { name: "Tạo danh mục" })).toBeDisabled();
   }
 });
@@ -114,4 +144,17 @@ test("Category pending mutation prevents duplicate submissions", async ({ page }
   release();
   await expect(page.getByText(item.name, { exact: true })).toBeVisible();
   expect(writes).toBe(1);
+});
+
+for(const used of [false,true])test(`Category delete confirmation and conflict: ${used}`,async({page})=>{
+ await open(page);let deletes=0,removed=false;
+ await page.route("**/api/v1/admin/categories**",route=>{
+  if(route.request().method()==="DELETE"){deletes++;expect(route.request().headers().authorization).toBe("Bearer fixture");if(used)return route.fulfill({status:409,json:{code:"CATEGORY_IN_USE",message:"In use"}});removed=true;return route.fulfill({status:204});}
+  return route.fulfill({json:{items:removed?[]:[item],page:0,size:20,hasNext:false}});
+ });
+ await page.getByRole("button",{name:"Tải lại danh sách"}).click();await page.getByRole("button",{name:"Xóa",exact:true}).click();
+ const dialog=page.getByRole("dialog",{name:"Xóa danh mục"});await expect(dialog).toContainText(item.name);expect(deletes).toBe(0);
+ await dialog.getByRole("button",{name:"Xác nhận xóa"}).evaluate((b:HTMLButtonElement)=>{b.click();b.click();});
+ if(used){await expect(dialog.getByRole("alert")).toContainText("khóa học sử dụng");await expect(dialog.getByRole("button",{name:"Ngừng hoạt động thay thế"})).toBeVisible();}else{await expect(page.getByText("Đã xóa danh mục.",{exact:true})).toBeVisible();await expect(page.getByRole("button",{name:"Xóa",exact:true})).toHaveCount(0);}
+ expect(deletes).toBe(1);
 });

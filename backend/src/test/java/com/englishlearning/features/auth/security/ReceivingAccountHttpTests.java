@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.oauth2.jwt.Jwt;
 import static org.mockito.Mockito.*;
+import static org.mockito.AdditionalMatchers.aryEq;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 @org.springframework.boot.test.context.SpringBootTest(properties={"spring.autoconfigure.exclude=org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration","spring.flyway.enabled=false","app.security.browser.local-http=false","app.security.browser.allowed-origins=https://frontend.example"})
@@ -33,7 +34,7 @@ class ReceivingAccountHttpTests extends AuthenticationHttpTestSupport {
     @Test void onlyOwnerAndVerifiedAdminCanViewImageWithoutPaymentAuthority()throws Exception {
         when(receivingRepository.get(9)).thenReturn(Optional.of(row(1)));when(qrStorage.read(anyString())).thenReturn(ReceivingImageTests.png());actor(Role.TEACHER,true,false);
         mvc.perform(get("/api/v1/teacher/payment-accounts/9/qr-image").header("Authorization","Bearer access")).andExpect(status().isOk()).andExpect(content().contentType("image/png")).andExpect(header().string("Cache-Control","no-store")).andExpect(header().string("X-Content-Type-Options","nosniff"));
-        actor(Role.ADMIN,true,false);mvc.perform(get("/api/v1/admin/payment-accounts/9/qr-image").header("Authorization","Bearer access")).andExpect(status().isOk());
+        actor(Role.ADMIN,true,false);mvc.perform(get("/api/v1/admin/payment-accounts/9/qr-image").secure(true).header("Authorization","Bearer access")).andExpect(status().isOk());
         for(String path:List.of("/api/v1/teacher/courses/2/payments/9/confirm-manually","/api/v1/student/enrollments/9/activate"))mvc.perform(post(path).header("Authorization","Bearer access")).andExpect(status().isForbidden());
     }
     @Test void submissionIsPendingAndRejectsAuthorityFields()throws Exception {
@@ -44,7 +45,8 @@ class ReceivingAccountHttpTests extends AuthenticationHttpTestSupport {
             .andExpect(status().isCreated()).andExpect(jsonPath("$.reviewStatus").value("PENDING")).andExpect(jsonPath("$.selectionStatus").value("INACTIVE"));
         verify(receivingTransactions).persist(argThat(input -> input.actor()==1L && input.bank().bin().equals("970436")
             && input.bank().code().equals("VCB") && input.holder().equals("Teacher") && input.number().equals("0012345678")
-            && input.imageSize()>0 && input.fingerprint().matches("[0-9a-f]{64}")),any());
+            && input.rejectedId()==null && input.fingerprint().matches("[0-9a-f]{64}")),any());
+        verify(qrStorage).put(anyString(),aryEq(QrImage.sanitize(ReceivingImageTests.png())));
         mvc.perform(multipart("/api/v1/teacher/payment-accounts").file(image).param("bankBin","970436").param("holderName","Teacher").param("accountNumber","0012345678").param("teacherId","2").header("Idempotency-Key",UUID.randomUUID().toString()).header("Authorization","Bearer access")).andExpect(status().isBadRequest());
     }
     @Test void pendingAndRejectedEligibilityAndStrictPagination()throws Exception {
@@ -69,4 +71,45 @@ class ReceivingAccountHttpTests extends AuthenticationHttpTestSupport {
         verify(receivingRepository,never()).insert(anyLong(),anyString(),anyString(),anyString(),anyString(),anyString(),anyString(),anyString(),anyInt(),any(),anyString(),any());
     }
 
+    @Test void teacherReadsRejectionReasonAndSubmitsCorrectedDetails()throws Exception {
+        actor(Role.TEACHER,true,false);
+        var old=row(1);
+        var rejected=new ReceivingAccount(new ApiId(8),"970436","VCB","Bank","Teacher","0012345678",
+            "REJECTED","INACTIVE",true,now,"The QR is unclear");
+        var stored=new ReceivingAccountRepository.Stored(1,rejected,old.object(),old.imageHash(),old.requestHash());
+        when(receivingRepository.get(8)).thenReturn(Optional.of(stored));
+        when(receivingRepository.list(1,0,20)).thenReturn(List.of(stored));
+        mvc.perform(get("/api/v1/teacher/payment-accounts").header("Authorization","Bearer access"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].accountNumber").value("****5678"))
+            .andExpect(jsonPath("$.items[0].rejectionReason").value("The QR is unclear"));
+
+        when(receivingTransactions.persist(any(),any())).thenReturn(new ReceivingAccountService.Created(old.account(),true));
+        mvc.perform(multipart("/api/v1/teacher/payment-accounts/8/resubmit")
+            .file(new MockMultipartFile("qrImage","new-qr.png","image/png",ReceivingImageTests.png()))
+            .param("bankBin","970436").param("holderName","Corrected Holder").param("accountNumber","00042")
+            .header("Idempotency-Key",UUID.randomUUID().toString()).header("Authorization","Bearer access"))
+            .andExpect(status().isCreated()).andExpect(jsonPath("$.reviewStatus").value("PENDING"))
+            .andExpect(jsonPath("$.selectionStatus").value("INACTIVE"));
+        verify(receivingTransactions).persist(argThat(input->input.actor()==1L && input.holder().equals("Corrected Holder")
+            && input.number().equals("00042")),any());
+    }
+
+    @Test void withdrawalAndResubmissionRequireAuthenticatedTeacherAndTrustedBrowserOrigin()throws Exception {
+        String path="/api/v1/teacher/payment-accounts/8";
+        var cookie=new jakarta.servlet.http.Cookie("refresh_token",refresh);
+        mvc.perform(delete(path).cookie(cookie)).andExpect(status().isUnauthorized());
+        mvc.perform(multipart(path+"/resubmit").cookie(cookie)).andExpect(status().isUnauthorized());
+        actor(Role.STUDENT,true,false);
+        mvc.perform(delete(path).header("Authorization","Bearer access")).andExpect(status().isForbidden());
+        mvc.perform(multipart(path+"/resubmit").header("Authorization","Bearer access")).andExpect(status().isForbidden());
+        mvc.perform(options(path).header("Origin","https://untrusted.invalid").header("Access-Control-Request-Method","DELETE")
+            .header("Access-Control-Request-Headers","authorization")).andExpect(status().isForbidden());
+        verifyNoInteractions(receivingRepository,receivingTransactions,qrStorage);
+
+        mvc.perform(options(path).header("Origin",origin()).header("Access-Control-Request-Method","DELETE")
+            .header("Access-Control-Request-Headers","authorization")).andExpect(status().isOk());
+        actor(Role.TEACHER,true,false);
+        mvc.perform(delete(path).header("Authorization","Bearer access")).andExpect(status().isNoContent());
+        verify(receivingTransactions).withdraw(1,8);
+    }
 }

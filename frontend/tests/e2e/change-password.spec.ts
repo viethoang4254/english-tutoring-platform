@@ -8,11 +8,12 @@ for(const status of [204,400,401,403,500,503]) test(`change password handles ${s
   if(path.endsWith('/csrf')) await route.fulfill({json:{token:'csrf-test'}});
   else if(path.endsWith('/login')) await route.fulfill({json:{accessToken:'access-test',tokenType:'Bearer',issuedAt:'2026-10-15T00:00:00Z',expiresAt:'2099-10-15T00:15:00Z'}});
   else if(path.endsWith('/users/me')) await route.fulfill({json:{id:'1',role:'STUDENT',emailVerified:false}});
+  else if(path.endsWith('/users/me/profile')) await route.fulfill({json:{id:'1',fullName:'Học viên thử nghiệm',username:null,phone:null,email:'student@example.test',emailVerified:false}});
   else if(path.endsWith('/password/change')){calls.push({body:r.postDataJSON(),headers:r.headers()});await new Promise(resolve=>setTimeout(resolve,100));await route.fulfill(status===204?{status}:{status,json:{code:status===503?'AUTHENTICATION_OUTCOME_UNKNOWN':'INTERNAL_ERROR',message:'PRIVATE'}});}
   else await route.abort();
  });
  await page.goto('/account');await page.getByLabel('Email',{exact:true}).fill('student@example.test');await page.getByLabel('Mật khẩu',{exact:true}).fill('old password');await page.getByRole('button',{name:'Đăng nhập',exact:true}).click();
- await expect(page).toHaveURL(/\/student\/dashboard$/);await page.locator('.header-account-menu summary').click();await page.getByRole('link',{name:'Tài khoản của tôi',exact:true}).click();
+ await expect(page).toHaveURL(/\/student\/dashboard$/);
  await accountPanel(page,'Đổi mật khẩu');
  await page.locator('#change-password summary').click();
  await page.getByLabel('Mật khẩu hiện tại',{exact:true}).fill('old password');await page.getByLabel('Mật khẩu mới',{exact:true}).fill('new password');await page.getByLabel('Xác nhận mật khẩu',{exact:true}).fill('mismatch password');await page.getByRole('button',{name:'Lưu mật khẩu',exact:true}).click();

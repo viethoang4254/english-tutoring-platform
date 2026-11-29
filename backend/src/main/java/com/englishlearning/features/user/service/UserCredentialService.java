@@ -34,6 +34,8 @@ public class UserCredentialService {
     }
     @Transactional(propagation = Propagation.MANDATORY)
     public void verifyEmail(Long id, java.time.Instant now) { users.verifyEmail(id, now); }
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void changeVerifiedEmail(Long id, String email, java.time.Instant now) { users.changeVerifiedEmail(id, email, now); }
 
     @Transactional(propagation = Propagation.MANDATORY)
     public Optional<CredentialSnapshot> lockById(Long id) {

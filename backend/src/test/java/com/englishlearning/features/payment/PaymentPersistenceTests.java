@@ -8,6 +8,11 @@ import java.sql.*;
 import java.time.*;
 import java.util.*;
 import java.util.concurrent.*;
+import com.englishlearning.features.reminder.SessionReminderWorker;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mail.SimpleMailMessage;
+import org.springframework.mail.javamail.JavaMailSender;
+import static org.mockito.Mockito.*;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
@@ -56,8 +61,8 @@ class PaymentPersistenceTests {
         sql("INSERT INTO teacher_payment_accounts(id,teacher_id,bank_code,account_number,account_holder_name,provider,status,created_at,updated_at) VALUES (100,1,'LEGACY','000123','Legacy Holder','VIETQR','INACTIVE',now(),now())");
         sql("INSERT INTO payments(id,enrollment_id,teacher_payment_account_id,payment_code,provider,original_amount,discount_amount,final_amount,currency,status,expires_at,created_at,updated_at) VALUES (100,100,100,'LEGACY','VIETQR',100.50,0.25,100.25,'VND','PENDING',now()-interval '1 hour',now()-interval '2 hours',now())");
         legacyBefore=legacy();
-        var flyway=Flyway.configure().dataSource(url,user,password).cleanDisabled(true).load();assertEquals(3,flyway.migrate().migrationsExecuted);flyway.validate();
-        assertEquals(11,count("SELECT count(*) FROM flyway_schema_history WHERE success"));
+        var flyway=Flyway.configure().dataSource(url,user,password).cleanDisabled(true).load();assertEquals(8,flyway.migrate().migrationsExecuted);flyway.validate();
+        assertEquals(16,count("SELECT count(*) FROM flyway_schema_history WHERE success"));
         var props=new HashMap<String,Object>();props.put("spring.datasource.url",url);props.put("spring.datasource.username",user);props.put("spring.datasource.password",password);
         props.put("spring.flyway.enabled",false);props.put("spring.jpa.hibernate.ddl-auto","validate");props.put("spring.sql.init.mode","never");
         props.put("spring.datasource.hikari.maximum-pool-size",4);props.put("spring.datasource.hikari.connection-init-sql","SET lock_timeout TO '5s'");
@@ -80,11 +85,355 @@ class PaymentPersistenceTests {
         sql("INSERT INTO teacher_payment_accounts(id,teacher_id,bank_code,bank_bin,bank_name,account_number,account_holder_name,provider,status,review_status,qr_object,qr_sha256,qr_size,submission_key,request_sha256,created_at,updated_at) VALUES ("+id+",1,'VCB','970436','Bank','"+number+"','Teacher','VIETQR','INACTIVE','PENDING','"+key+".png',repeat('a',64),100,'"+key+"',repeat('b',64),now(),now())");
     }
     long reserve(){return enrollments.create(3,200).enrollment().id().value();}
+    private SessionReminderWorker reminderWorker(JavaMailSender sender) {
+        return new SessionReminderWorker(context.getBean(JdbcTemplate.class),sender,"sender@example.invalid",
+                java.net.URI.create("https://site.example.invalid"));
+    }
+
+    @Test void adminAnalyticsCountsPersistedPaymentsWithoutJoinDuplicationAndUsesVietnamDates() {
+        long enrollment=reserve();long payment=payments.create(3,enrollment).payment().id().value();
+        var db=context.getBean(JdbcTemplate.class);
+        var service=context.getBean(com.englishlearning.features.user.service.AdminAnalyticsService.class);
+        new TransactionTemplate(context.getBean(PlatformTransactionManager.class)).executeWithoutResult(tx -> {
+            tx.setRollbackOnly();
+            db.update("UPDATE users SET created_at='2026-11-02T16:59:59Z'");
+            db.update("UPDATE users SET created_at='2026-11-02T17:00:00Z' WHERE id=3");
+            db.update("UPDATE courses SET created_at='2026-11-02T17:00:00Z'");
+            db.update("UPDATE enrollments SET created_at='2026-11-02T17:00:00Z'");
+            db.update("UPDATE payments SET status='CONFIRMED',confirmed_at='2026-11-02T17:00:00Z' WHERE id=100");
+            db.update("INSERT INTO teacher_applications(teacher_id,specialization,teaching_experience,introduction,status,submitted_at,reviewed_at,reviewed_by,created_at,updated_at) VALUES (1,'History','History','History','APPROVED',now(),now(),2,now(),now())");
+            var view=service.overview(2L,"7");
+            assertEquals(5,view.totals().users());assertEquals(3,view.totals().students());assertEquals(1,view.totals().teachers());
+            assertEquals(1,view.totals().approvedTeachers());assertEquals(0,view.totals().pendingApplications());
+            assertEquals(2,view.totals().courses());assertEquals(1,view.totals().draftCourses());assertEquals(1,view.totals().publishedCourses());
+            assertEquals(2,view.totals().enrollments());assertEquals(2,view.totals().payments());
+            assertEquals(1,view.totals().confirmedPayments());assertEquals(1,view.totals().pendingPayments());
+            assertEquals("100.25",view.totals().confirmedTuition().amount());
+            assertEquals(Instant.parse("2026-11-02T17:00:00Z"),view.from());assertEquals(1,view.period().users());
+            assertEquals(2,view.period().enrollments());assertEquals(2,view.period().courses());assertEquals(1,view.period().confirmedPayments());
+            assertEquals("100.25",view.period().confirmedTuition().amount());assertEquals(1,view.days().size());assertEquals("2026-11-03",view.days().get(0).date());
+            assertEquals(1,view.courseTuition().size());assertEquals(100,view.courseTuition().get(0).courseId().value());
+            assertEquals("100.25",view.courseTuition().get(0).confirmedTuition().amount());assertEquals(1,view.courseTuition().get(0).teacherId().value());
+            assertEquals("100.25",view.teacherTuition().get(0).confirmedTuition().amount());
+            assertEquals(1,view.teacherTuition().get(0).confirmedPayments());
+            db.update("INSERT INTO teacher_applications(teacher_id,specialization,teaching_experience,introduction,status,submitted_at,created_at,updated_at) VALUES (1,'Pending','Pending','Pending','PENDING',now(),now(),now())");
+            assertEquals(1,service.overview(2L,"7").totals().pendingApplications());
+            assertEquals(1,service.overview(2L,"7").totals().approvedTeachers());
+            db.update("UPDATE payments SET status='CONFIRMED',confirmed_at='2026-11-02T17:00:00Z' WHERE id=?",payment);
+            var combined=service.overview(2L,"7");
+            assertEquals(2,combined.totals().confirmedPayments());assertEquals(0,combined.totals().pendingPayments());
+            assertEquals("201.25",combined.period().confirmedTuition().amount());
+            assertEquals(2,combined.courseTuition().size());assertEquals(1,combined.teacherTuition().size());
+            assertEquals("201.25",combined.teacherTuition().get(0).confirmedTuition().amount());
+            db.update("UPDATE payments SET status='PENDING',confirmed_at=NULL WHERE id=?",payment);
+            db.update("UPDATE payments SET confirmed_at='2026-11-02T16:59:59Z' WHERE id=100");
+            assertEquals(0,service.overview(2L,"7").period().confirmedPayments());
+            assertEquals(1,service.overview(2L,"30").period().confirmedPayments());
+            assertEquals(1,service.overview(2L,"90").period().confirmedPayments());
+            assertEquals(5,service.overview(2L,"all").period().users());assertTrue(service.overview(2L,"all").days().isEmpty());
+            db.update("UPDATE payments SET confirmed_at=? WHERE id=100",Timestamp.from(START));
+            assertEquals(0,service.overview(2L,"7").period().confirmedPayments());
+            db.update("UPDATE payments SET status='EXPIRED' WHERE id=?",payment);
+            assertEquals(1,service.overview(2L,"7").totals().expiredPayments());
+            db.update("UPDATE payments SET status='CANCELLED' WHERE id=?",payment);
+            assertEquals(1,service.overview(2L,"7").totals().cancelledPayments());
+
+        });
+    }
+    @Test void adminAnalyticsRechecksPersistedAccountEligibility() {
+        var service=context.getBean(com.englishlearning.features.user.service.AdminAnalyticsService.class);
+        var db=context.getBean(JdbcTemplate.class);
+        assertEquals(403,assertThrows(com.englishlearning.features.user.service.AdminUserService.Failure.class,()->service.overview(1L,"7")).status);
+        assertEquals(403,assertThrows(com.englishlearning.features.user.service.AdminUserService.Failure.class,()->service.overview(3L,"7")).status);
+        for(String column:List.of("locked","email_verified")) {
+            new TransactionTemplate(context.getBean(PlatformTransactionManager.class)).executeWithoutResult(tx -> {
+                tx.setRollbackOnly();
+                if(column.equals("locked")) db.update("UPDATE users SET locked=true WHERE id=2");
+                else db.update("UPDATE users SET email_verified=false WHERE id=2");
+                assertEquals(column.equals("locked")?401:403,
+                    assertThrows(com.englishlearning.features.user.service.AdminUserService.Failure.class,()->service.overview(2L,"7")).status);
+            });
+        }
+        assertNotNull(service.overview(2L,"7"));
+    }
+    @Test void ownedRosterUsesPaymentAndCurrentEligibility() {
+        long enrollment=reserve();
+        assertNull(enrollments.roster(1,200,0,20,null).items().get(0).paymentStatus());
+        long payment=payments.create(3,enrollment).payment().id().value();
+        var db=context.getBean(JdbcTemplate.class);
+        new TransactionTemplate(context.getBean(PlatformTransactionManager.class)).executeWithoutResult(tx -> {
+            tx.setRollbackOnly();
+            assertEquals("PENDING",enrollments.roster(1,200,0,20,null).items().get(0).paymentStatus());
+            assertFalse(enrollments.roster(1,200,0,20,null).items().get(0).attendanceEligible());
+            db.update("UPDATE enrollments SET status='ACTIVE',enrolled_at=now() WHERE id=?",enrollment);
+            assertFalse(enrollments.roster(1,200,0,20,null).items().get(0).attendanceEligible());
+            db.update("UPDATE payments SET status='CONFIRMED',confirmed_at=now() WHERE id=?",payment);
+            assertTrue(enrollments.roster(1,200,0,20,null).items().get(0).attendanceEligible());
+            for(String[] change:List.of(
+                new String[]{"UPDATE users SET locked=%s WHERE id=3","true","false"},
+                new String[]{"UPDATE courses SET status='%s' WHERE id=200","CANCELLED","PUBLISHED"},
+                new String[]{"UPDATE enrollments SET status='%s' WHERE id="+enrollment,"CANCELLED","ACTIVE"})) {
+                db.update(change[0].formatted(change[1]));
+                assertFalse(enrollments.roster(1,200,0,20,null).items().get(0).attendanceEligible());
+                db.update(change[0].formatted(change[2]));
+            }
+            assertEquals(1,enrollments.roster(1,200,0,20,null).items().size());
+        });
+    }
+
+    @Test void reminderLifecycleRechecksCurrentSessionCourseAndRecipient() {
+        long enrollment=reserve();
+        long payment=payments.create(3,enrollment).payment().id().value();
+        var db=context.getBean(JdbcTemplate.class);
+        var smtp=mock(JavaMailSender.class);
+        var worker=reminderWorker(smtp);
+        new TransactionTemplate(context.getBean(PlatformTransactionManager.class)).executeWithoutResult(tx -> {
+            tx.setRollbackOnly();
+            db.update("UPDATE sessions SET scheduled_start_at=now()+interval '15 minutes',scheduled_end_at=now()+interval '1 hour' WHERE course_id=200");
+            db.update("UPDATE users SET email_verified=true WHERE id=3");
+            db.update("UPDATE enrollments SET status='ACTIVE',enrolled_at=now() WHERE id=?",enrollment);
+            worker.reconcile();
+            assertEquals(0,db.queryForObject("SELECT count(*) FROM student_session_reminders",Integer.class));
+            db.update("UPDATE payments SET status='CONFIRMED',confirmed_at=now() WHERE id=?",payment);
+            // Another Teacher's simultaneous published session has no paid enrollment for this Student.
+            db.update("INSERT INTO users(id,email,password_hash,full_name,role,created_at,updated_at) VALUES (90,'second@example.invalid','unused','Second','TEACHER',now(),now())");
+            db.update("""
+                    INSERT INTO courses(id,teacher_id,category_id,name,description,tuition,currency,min_students,max_students,
+                    planned_start_date,timezone,session_count,status,created_at,updated_at)
+                    SELECT 90,90,category_id,'Independent course',description,tuition,currency,min_students,max_students,
+                    planned_start_date,timezone,1,'PUBLISHED',now(),now() FROM courses WHERE id=200
+                    """);
+            db.update("""
+                    INSERT INTO sessions(course_id,session_number,scheduled_start_at,scheduled_end_at,status,created_at,updated_at)
+                    SELECT 90,1,scheduled_start_at,scheduled_end_at,'SCHEDULED',now(),now() FROM sessions WHERE course_id=200
+                    """);
+            worker.reconcile();
+            worker.reconcile();
+            assertEquals(0,db.queryForObject("SELECT count(*) FROM student_session_reminders r JOIN sessions s ON s.id=r.session_id WHERE s.course_id=90",Integer.class));
+            assertEquals(1,db.queryForObject("SELECT count(*) FROM student_session_reminders WHERE student_id=3 AND starts_at-due_at=interval '15 minutes'",Integer.class));
+            db.update("UPDATE sessions SET scheduled_start_at=scheduled_start_at+interval '1 minute' WHERE course_id=200");
+            worker.reconcile();
+            assertEquals(1,db.queryForObject("SELECT count(*) FROM student_session_reminders WHERE state='CANCELLED'",Integer.class));
+            assertFalse(worker.deliverOne()); // New start is still sixteen minutes away.
+            for (String[] change : List.of(
+                    new String[]{"UPDATE sessions SET status='%s' WHERE course_id=200","CANCELLED","SCHEDULED"},
+                    new String[]{"UPDATE courses SET status='%s' WHERE id=200","CANCELLED","PUBLISHED"},
+                    new String[]{"UPDATE enrollments SET status='%s' WHERE id="+enrollment,"CANCELLED","ACTIVE"},
+                    new String[]{"UPDATE payments SET status='%s' WHERE id="+payment,"CANCELLED","CONFIRMED"},
+                    new String[]{"UPDATE users SET locked=%s WHERE id=3","true","false"})) {
+                db.update(change[0].formatted(change[1]));
+                worker.reconcile();
+                assertEquals(0,db.queryForObject("SELECT count(*) FROM student_session_reminders WHERE state='PENDING'",Integer.class));
+                db.update(change[0].formatted(change[2]));
+                worker.reconcile();
+                assertEquals(1,db.queryForObject("SELECT count(*) FROM student_session_reminders WHERE state='PENDING'",Integer.class));
+            }
+            db.update("UPDATE student_session_reminders SET next_attempt=now() WHERE state='PENDING'");
+            db.update("UPDATE users SET locked=true WHERE id=3");
+            assertTrue(worker.deliverOne());
+            verifyNoInteractions(smtp);
+        });
+    }
+
+    @Test void concurrentReminderClaimsRetryOnlyKnownRejectionsAndSurviveRestart() throws Exception {
+        long enrollment=reserve();
+        long payment=payments.create(3,enrollment).payment().id().value();
+        var smtp=mock(JavaMailSender.class);
+        var worker=reminderWorker(smtp);
+        var pool=Executors.newFixedThreadPool(2);
+        try {
+            sql("UPDATE users SET email_verified=true WHERE id=3");
+            sql("UPDATE enrollments SET status='ACTIVE',enrolled_at=now() WHERE id="+enrollment);
+            sql("UPDATE payments SET status='CONFIRMED',confirmed_at=now() WHERE id="+payment);
+            sql("UPDATE sessions SET scheduled_start_at=now()+interval '14 minutes',scheduled_end_at=now()+interval '1 hour' WHERE course_id=200");
+            worker.reconcile();
+            doThrow(new org.springframework.mail.MailAuthenticationException("synthetic")).doNothing()
+                    .when(smtp).send(any(SimpleMailMessage.class));
+            assertTrue(worker.deliverOne());
+            assertFalse(worker.deliverOne());
+            sql("UPDATE student_session_reminders SET next_attempt=now() WHERE state='PENDING'");
+            var barrier=new CyclicBarrier(2);
+            Callable<Boolean> send=()->{barrier.await(10,TimeUnit.SECONDS);return reminderWorker(smtp).deliverOne();};
+            var first=pool.submit(send);
+            var second=pool.submit(send);
+            assertNotEquals(first.get(15,TimeUnit.SECONDS),second.get(15,TimeUnit.SECONDS));
+            assertEquals(1,count("SELECT count(*) FROM student_session_reminders WHERE state='SENT' AND attempts=2"));
+            var messages=org.mockito.ArgumentCaptor.forClass(SimpleMailMessage.class);
+            verify(smtp,times(2)).send(messages.capture());
+            var message=messages.getValue();
+            assertArrayEquals(new String[]{"student@example.invalid"},message.getTo());
+            assertTrue(message.getText().contains(text("SELECT to_char(s.scheduled_start_at AT TIME ZONE c.timezone,'HH24:MI DD/MM/YYYY') FROM sessions s JOIN courses c ON c.id=s.course_id WHERE c.id=200")+" (Asia/Ho_Chi_Minh)"));
+            assertTrue(message.getText().contains("https://site.example.invalid/student/dashboard/schedule"));
+            assertFalse(message.getText().contains("meet.google.com"));
+            worker.tick();
+            verifyNoMoreInteractions(smtp);
+            sql("UPDATE sessions SET scheduled_start_at=scheduled_start_at-interval '1 minute' WHERE course_id=200");
+            doThrow(new org.springframework.mail.MailSendException("synthetic")).when(smtp).send(any(SimpleMailMessage.class));
+            worker.tick();
+            assertEquals(1,count("SELECT count(*) FROM student_session_reminders WHERE state='UNKNOWN'"));
+            sql("UPDATE sessions SET scheduled_start_at=scheduled_start_at-interval '1 minute' WHERE course_id=200");
+            worker.reconcile();
+            sql("UPDATE student_session_reminders SET state='SENDING',attempts=1,attempted_at=now()-interval '6 minutes' WHERE state='PENDING'");
+            reminderWorker(smtp).tick();
+            assertEquals(2,count("SELECT count(*) FROM student_session_reminders WHERE state='UNKNOWN'"));
+            verify(smtp,times(3)).send(any(SimpleMailMessage.class));
+            sql("UPDATE sessions SET scheduled_start_at=scheduled_start_at-interval '1 minute' WHERE course_id=200");
+            doThrow(new org.springframework.mail.MailAuthenticationException("synthetic")).when(smtp).send(any(SimpleMailMessage.class));
+            worker.tick();
+            for (int attempt=2;attempt<=3;attempt++) {
+                sql("UPDATE student_session_reminders SET next_attempt=now() WHERE state='PENDING'");
+                assertTrue(worker.deliverOne());
+            }
+            worker.tick();
+            assertEquals(1,count("SELECT count(*) FROM student_session_reminders WHERE state='FAILED' AND attempts=3"));
+            verify(smtp,times(6)).send(any(SimpleMailMessage.class));
+        } finally {
+            pool.shutdownNow();
+            sql("DELETE FROM student_session_reminders");
+            sql("UPDATE sessions SET scheduled_start_at='"+START.plusSeconds(3600)+"',scheduled_end_at='"+START.plusSeconds(7200)+"' WHERE course_id=200");
+            sql("UPDATE users SET email_verified=false WHERE id=3");
+        }
+    }
+    @Test void sessionMeetingRechecksPaidOwnershipStatusAndRescheduling() {
+        long e=reserve();var payment=payments.create(3,e).payment();
+        var jdbc=context.getBean(org.springframework.jdbc.core.JdbcTemplate.class);
+        new TransactionTemplate(context.getBean(PlatformTransactionManager.class)).executeWithoutResult(tx -> {
+            tx.setRollbackOnly();
+            long session=jdbc.queryForObject("SELECT id FROM sessions WHERE course_id=200",Long.class);
+            String room="https://meet.google.com/abc-defg-hij";
+            jdbc.update("UPDATE courses SET meet_url=? WHERE id=200",room);
+            assertThrows(EnrollmentFailure.class,()->enrollments.sessionMeeting(3,session));
+            jdbc.update("UPDATE enrollments SET status='ACTIVE',enrolled_at=now() WHERE id=?",e);
+            for(String status:List.of("PENDING","EXPIRED","CANCELLED")) {
+                jdbc.update("UPDATE payments SET status=? WHERE id=?",status,payment.id().value());
+                assertThrows(EnrollmentFailure.class,()->enrollments.sessionMeeting(3,session));
+            }
+            jdbc.update("UPDATE payments SET status='CONFIRMED',confirmed_at=now() WHERE id=?",payment.id().value());
+            assertEquals(room,enrollments.sessionMeeting(3,session));
+            assertThrows(EnrollmentFailure.class,()->enrollments.sessionMeeting(4,session));
+            for(String status:List.of("PENDING","COMPLETED","CANCELLED")) {
+                jdbc.update("UPDATE enrollments SET status=? WHERE id=?",status,e);
+                assertThrows(EnrollmentFailure.class,()->enrollments.sessionMeeting(3,session));
+            }
+            jdbc.update("UPDATE enrollments SET status='ACTIVE' WHERE id=?",e);
+            for(String status:List.of("DRAFT","COMPLETED","CANCELLED","ARCHIVED")) {
+                jdbc.update("UPDATE courses SET status=? WHERE id=200",status);
+                assertThrows(EnrollmentFailure.class,()->enrollments.sessionMeeting(3,session));
+            }
+            jdbc.update("UPDATE courses SET status='PUBLISHED' WHERE id=200");
+            jdbc.update("UPDATE sessions SET status='CANCELLED' WHERE id=?",session);
+            assertThrows(EnrollmentFailure.class,()->enrollments.sessionMeeting(3,session));
+            jdbc.update("UPDATE sessions SET status='SCHEDULED',scheduled_start_at=scheduled_start_at+interval '1 day',scheduled_end_at=scheduled_end_at+interval '1 day' WHERE id=?",session);
+            assertEquals(room,enrollments.sessionMeeting(3,session));
+            var courses=context.getBean(com.englishlearning.features.course.service.CourseService.class);
+            assertEquals(Map.of("meetUrl",room),courses.meeting(1,200));
+            assertTrue(context.getBean(com.englishlearning.features.course.repository.CourseRepository.class).ownedMeeting(2,200).isEmpty());
+            for(String value:Arrays.asList(null,"https://evil.test/abc-defg-hij")) {
+                jdbc.update("UPDATE courses SET meet_url=? WHERE id=200",value);
+                assertThrows(EnrollmentFailure.class,()->enrollments.sessionMeeting(3,session));
+                assertTrue(courses.meeting(1,200).isEmpty());
+            }
+            jdbc.update("UPDATE courses SET meet_url=? WHERE id=200",room);
+            jdbc.update("UPDATE users SET locked=true WHERE id=3");
+            // JDBC fixture edits must not reuse the first-level cached account entity.
+            var em=org.springframework.orm.jpa.EntityManagerFactoryUtils.getTransactionalEntityManager(context.getBean(jakarta.persistence.EntityManagerFactory.class));
+            assertNotNull(em);em.clear();
+            assertThrows(EnrollmentFailure.class,()->enrollments.sessionMeeting(3,session));
+        });
+    }
+    @Test void studentCalendarEligibilityIsolationAndReadOnlyProjection() {
+        long e=reserve();var payment=payments.create(3,e).payment();
+        var jdbc=context.getBean(org.springframework.jdbc.core.JdbcTemplate.class);
+        new TransactionTemplate(context.getBean(PlatformTransactionManager.class)).executeWithoutResult(tx -> {
+            tx.setRollbackOnly();
+            String from=START.toString(),to=START.plusSeconds(86400).toString();
+            assertTrue(enrollments.calendar(3,from,to,0,100).items().isEmpty());
+            jdbc.update("UPDATE enrollments SET status='ACTIVE',enrolled_at=now() WHERE id=?",e);
+            for(String status:List.of("PENDING","EXPIRED","CANCELLED")) {
+                jdbc.update("UPDATE payments SET status=? WHERE id=?",status,payment.id().value());
+                assertTrue(enrollments.calendar(3,from,to,0,100).items().isEmpty());
+            }
+            jdbc.update("UPDATE payments SET status='CONFIRMED',confirmed_at=now() WHERE id=?",payment.id().value());
+            var visible=enrollments.calendar(3,from,to,0,100).items();assertEquals(1,visible.size());
+            assertEquals("Payment fixture",visible.get(0).courseTitle());assertEquals("Teacher",visible.get(0).teacherDisplayName());
+            assertEquals("Asia/Ho_Chi_Minh",visible.get(0).timezone());assertFalse(visible.get(0).rescheduled());
+            assertTrue(enrollments.calendar(4,from,to,0,100).items().isEmpty());
+            for(String status:List.of("PENDING","COMPLETED","CANCELLED")) {
+                jdbc.update("UPDATE enrollments SET status=? WHERE id=?",status,e);
+                assertTrue(enrollments.calendar(3,from,to,0,100).items().isEmpty());
+            }
+            jdbc.update("UPDATE enrollments SET status='ACTIVE' WHERE id=?",e);
+            for(String status:List.of("DRAFT","CANCELLED","ARCHIVED","COMPLETED")) {
+                jdbc.update("UPDATE courses SET status=? WHERE id=200",status);
+                assertTrue(enrollments.calendar(3,from,to,0,100).items().isEmpty());
+            }
+            jdbc.update("UPDATE courses SET status='PUBLISHED' WHERE id=200");
+            String before=jdbc.queryForObject("SELECT jsonb_agg(to_jsonb(p) ORDER BY id)::text FROM payments p",String.class);
+            String enrollmentsBefore=jdbc.queryForObject("SELECT jsonb_agg(to_jsonb(e) ORDER BY id)::text FROM enrollments e",String.class);
+            assertEquals(visible,enrollments.calendar(3,from,to,0,100).items());
+            assertEquals(before,jdbc.queryForObject("SELECT jsonb_agg(to_jsonb(p) ORDER BY id)::text FROM payments p",String.class));
+            assertEquals(enrollmentsBefore,jdbc.queryForObject("SELECT jsonb_agg(to_jsonb(e) ORDER BY id)::text FROM enrollments e",String.class));
+        });
+    }
+    @Test void studentCalendarOverlapOrderingCancellationHistoryAndDst() {
+        long e=reserve();var payment=payments.create(3,e).payment();
+        var jdbc=context.getBean(org.springframework.jdbc.core.JdbcTemplate.class);
+        new TransactionTemplate(context.getBean(PlatformTransactionManager.class)).executeWithoutResult(tx -> {
+            tx.setRollbackOnly();
+            jdbc.update("UPDATE enrollments SET status='ACTIVE',enrolled_at=now() WHERE id=?",e);
+            jdbc.update("UPDATE payments SET status='CONFIRMED',confirmed_at=now() WHERE id=?",payment.id().value());
+            jdbc.update("UPDATE courses SET timezone='America/New_York',session_count=3 WHERE id=200");
+            jdbc.update("UPDATE sessions SET scheduled_start_at='2030-03-10T01:30:00-05:00',scheduled_end_at='2030-03-10T03:30:00-04:00',status='CANCELLED' WHERE course_id=200");
+            for(int n:List.of(2,3))jdbc.update("INSERT INTO sessions(course_id,session_number,scheduled_start_at,scheduled_end_at,status,created_at,updated_at) VALUES (200,?,'2030-03-10T06:30:00Z','2030-03-10T07:30:00Z','SCHEDULED',now(),now())",n);
+            // Multiple history/payment rows must never duplicate a session in the calendar.
+            for(int n=0;n<2;n++)jdbc.update("INSERT INTO session_schedule_changes(session_id,old_start_at,old_end_at,new_start_at,new_end_at,changed_at) SELECT id,scheduled_start_at-interval '1 day',scheduled_end_at-interval '1 day',scheduled_start_at,scheduled_end_at,now() FROM sessions WHERE course_id=200 AND session_number=1");
+            jdbc.update("""
+                INSERT INTO payments(enrollment_id,teacher_payment_account_id,payment_code,provider,original_amount,discount_amount,discount_percent,final_amount,rounding_adjustment,currency,status,confirmed_at,expires_at,created_at,updated_at,bank_bin,bank_name,account_number,account_holder_name,qr_payload)
+                SELECT enrollment_id,teacher_payment_account_id,'ELP'||repeat('C',22),'VIETQR',original_amount,discount_amount,discount_percent,final_amount,rounding_adjustment,currency,'CONFIRMED',confirmed_at,expires_at,created_at,updated_at,bank_bin,bank_name,account_number,account_holder_name,qr_payload FROM payments WHERE id=?
+                """,payment.id().value());
+            String from="2030-03-10T06:45:00Z",to="2030-03-10T07:00:00Z";
+            var all=enrollments.calendar(3,from,to,0,100);assertEquals(3,all.items().size());
+            var ids=all.items().stream().map(item->item.id().value()).toList();assertEquals(ids.stream().sorted().toList(),ids);
+            var first=all.items().get(0);assertEquals("CANCELLED",first.status());assertTrue(first.rescheduled());
+            assertEquals(Instant.parse("2030-03-10T06:30:00Z"),first.startsAt());assertEquals(Instant.parse("2030-03-10T07:30:00Z"),first.endsAt());
+            assertEquals("America/New_York",first.timezone());
+            for(int page=0;page<3;page++) {var result=enrollments.calendar(3,from,to,page,1);assertEquals(List.of(all.items().get(page)),result.items());assertEquals(page<2,result.hasNext());}
+            assertTrue(enrollments.calendar(3,from,to,3,1).items().isEmpty());
+            assertTrue(enrollments.calendar(3,"2030-03-10T05:00:00Z","2030-03-10T06:30:00Z",0,100).items().isEmpty());
+            assertTrue(enrollments.calendar(3,"2030-03-10T07:30:00Z","2030-03-10T08:00:00Z",0,100).items().isEmpty());
+            assertEquals(3,enrollments.calendar(3,"2030-03-10T06:30:00Z","2030-03-10T07:30:00Z",0,100).items().size());
+        });
+    }
     @Test void v8HistoryAndLegacyIntegritySurviveV9()throws Exception {
         assertEquals(legacyBefore,legacy());assertEquals("LEGACY",text("SELECT monetary_policy FROM payments WHERE id=100"));
         assertEquals("PENDING",text("SELECT status FROM enrollments WHERE id=100"));
         var failure=assertThrows(SQLException.class,()->sql("INSERT INTO payments(enrollment_id,teacher_payment_account_id,payment_code,provider,original_amount,discount_amount,final_amount,currency,status,expires_at,created_at,updated_at) VALUES (100,100,'INVALID-LEGACY','VIETQR',100,0,101,'VND','EXPIRED',now()+interval '1 hour',now(),now())"));
         assertEquals("23514",failure.getSQLState());assertEquals(legacyBefore,legacy());
+    }
+    @Test void checkoutPreviewIsReadOnlyAndRetainsPendingSnapshot()throws Exception {
+        var checkout=context.getBean(CheckoutService.class);
+        String before=text("SELECT jsonb_agg(to_jsonb(e) ORDER BY id)::text FROM enrollments e");
+        String beforePayments=text("SELECT jsonb_agg(to_jsonb(p) ORDER BY id)::text FROM payments p");
+        var preview=checkout.get(3,200);assertTrue(preview.available());assertEquals("101",preview.price().finalAmount());
+        assertNull(preview.enrollment());assertNull(preview.paymentId());
+        assertEquals(before,text("SELECT jsonb_agg(to_jsonb(e) ORDER BY id)::text FROM enrollments e"));
+        assertEquals(beforePayments,text("SELECT jsonb_agg(to_jsonb(p) ORDER BY id)::text FROM payments p"));
+        long e=reserve();var payment=payments.create(3,e).payment();
+        sql("UPDATE courses SET tuition=999 WHERE id=200");
+        var recovered=checkout.get(3,200);assertTrue(recovered.available());
+        assertEquals(payment.finalAmount(),recovered.price().finalAmount());assertEquals(payment.id(),recovered.paymentId());
+        assertNull(checkout.get(4,200).paymentId());assertFalse(checkout.get(4,200).available());
+        CLOCK.now=payment.expiresAt();assertEquals("ENROLLMENT_RENEWAL_REQUIRED",checkout.get(3,200).blockedReason());
+        assertEquals("PENDING",text("SELECT status FROM payments WHERE id="+payment.id().value()));
+        assertEquals("PENDING",text("SELECT status FROM enrollments WHERE id="+e));assertEquals(legacyBefore,legacy());
+    }
+    @Test void checkoutRepricesBeforeCreationWithoutChangingPreviewOrActivating()throws Exception {
+        var checkout=context.getBean(CheckoutService.class);var preview=checkout.get(3,200);
+        sql("UPDATE courses SET tuition=200 WHERE id=200");
+        var payment=payments.create(3,reserve()).payment();assertEquals("101",preview.price().finalAmount());assertEquals("200",payment.finalAmount());
+        assertEquals("PENDING",payment.status());assertEquals("PENDING",enrollments.get(3,payment.enrollmentId().value()).status());
+        sql("UPDATE courses SET status='CANCELLED' WHERE id=200");
+        assertEquals(EnrollmentFailure.Reason.COURSE_NOT_FOUND,assertThrows(EnrollmentFailure.class,()->checkout.get(3,200)).reason());
     }
     @Test void validCreationRetriesSnapshotsAndNoActivation()throws Exception {
         long e=reserve();var first=payments.create(3,e);assertTrue(first.created());var p=first.payment();
@@ -175,10 +524,13 @@ class PaymentPersistenceTests {
         long e=reserve();var p=payments.create(3,e).payment();CLOCK.now=p.expiresAt();
         var other=enrollments.create(4,200).enrollment();
         assertEquals(EnrollmentFailure.Reason.COURSE_FULL,assertThrows(EnrollmentFailure.class,()->enrollments.renew(3,e)).reason());
+        var persistedBefore=text("SELECT status || '|' || updated_at FROM payments WHERE id="+p.id().value());
         assertEquals("EXPIRED",payments.get(3,p.id().value()).status());
+        assertEquals(persistedBefore,text("SELECT status || '|' || updated_at FROM payments WHERE id="+p.id().value()));
         enrollments.cancel(4,other.id().value());
         var renewed=enrollments.renew(3,e);assertFalse(renewed.reservationExpired());
         var next=payments.create(3,e).payment();assertNotEquals(p.id(),next.id());
+        assertEquals("EXPIRED",text("SELECT status FROM payments WHERE id="+p.id().value()));
         assertEquals(1,count("SELECT count(*) FROM enrollments WHERE course_id=200 AND (status='ACTIVE' OR (status='PENDING' AND seat_reserved_until>'"+CLOCK.now+"'))"));
     }
     @Test void invalidEnrollmentCourseAndTeacherStatesDoNotCreatePayments()throws Exception {

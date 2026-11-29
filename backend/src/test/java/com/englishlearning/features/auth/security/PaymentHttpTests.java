@@ -89,4 +89,18 @@ class PaymentHttpTests extends AuthenticationHttpTestSupport {
             .andExpect(status().isOk()).andExpect(content().contentType("image/png")).andExpect(header().string("Cache-Control","no-store"));
         mvc.perform(post("/api/v1/student/payments/7/confirm").header("Authorization","Bearer access")).andExpect(status().isForbidden());
     }
+    @Test void deadlineIsEffectiveWithoutWritingForDetailOrQr()throws Exception {
+        actor(Role.STUDENT,false);
+        var pending=payment();
+        when(paymentRepository.own(1,7)).thenReturn(Optional.of(pending));
+        when(clock.instant()).thenReturn(pending.expiresAt());
+        mvc.perform(get("/api/v1/student/payments/7").header("Authorization","Bearer access"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("EXPIRED"))
+            .andExpect(jsonPath("$.qrPayload").isEmpty());
+        mvc.perform(get("/api/v1/student/payments/7/qr-image").header("Authorization","Bearer access"))
+            .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ENROLLMENT_NOT_PAYABLE"));
+        verify(paymentRepository,times(2)).own(1,7);
+        verifyNoMoreInteractions(paymentRepository);
+        verifyNoInteractions(enrollmentRepository,credentials);
+    }
 }

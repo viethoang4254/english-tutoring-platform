@@ -52,6 +52,10 @@ public certificate; its certificate entries are readable without passing a
 password to Java. TLS identity and certificate verification remain enabled.
 PostgreSQL binds only to `127.0.0.1:15434/task009_profile_browser_ci` using owner
 `task007_test`. Cleanup removes only the labelled CI container and owned services.
+For this fresh browser database the harness stages only the accepted V17 SQL from
+the backend JAR beside Flyway's default V1–V16 location. Startup checks all 17
+versions, filenames, checksums and success flags in installation order, and the
+34 application tables. Historical migration fixtures use their own target versions.
 
 No repository secrets or production credentials are required. Required generated
 settings include `DATABASE_*`, `SMTP_*`, `TEST_SMTP_*`, `APP_SECURITY_JWT_*`,

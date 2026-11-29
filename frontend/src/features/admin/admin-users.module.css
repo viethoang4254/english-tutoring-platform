@@ -1,0 +1,79 @@
+.panel {padding:1rem;background:white;border:1px solid #dce3df;border-radius:1rem;min-width:0;overflow-wrap:anywhere}
+.filters,.panel nav {display:flex;flex-wrap:wrap;gap:.75rem;align-items:end;margin-block:1rem}
+.filters label {display:grid;gap:.3rem;min-width:0}
+.panel button,.filters input,.filters select {min-height:44px;padding:.5rem;font:inherit;max-width:100%}
+.panel table {width:100%;border-collapse:collapse;text-align:left;table-layout:auto}
+.panel td,.panel th {padding:.6rem;border-bottom:1px solid #dce3df;vertical-align:top}
+.panel td:last-child {width:19rem}
+.actions {display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
+.panel caption {text-align:left;font-weight:700;padding-block:.7rem}
+@media(max-width:640px){.filters{display:grid}.panel table,.panel caption,.panel tbody,.panel tr,.panel td{display:block;width:100%;box-sizing:border-box}.panel caption{min-width:0;overflow-wrap:normal}.panel td:last-child{width:auto}.panel thead{position:absolute;clip-path:inset(100%);width:1px;height:1px;overflow:hidden}.panel tr{border:1px solid #dce3df;border-radius:.75rem;margin-block:1rem}.panel td{border:0}.panel td[data-label]::before{content:attr(data-label) ': ';font-weight:600}}
+
+.dialog {width:min(36rem,calc(100% - 2rem));max-height:90dvh;overflow:auto;border:1px solid #dce3df;border-radius:1rem;padding:1.5rem;overflow-wrap:anywhere}
+.dialog::backdrop {background:#10291dcc}
+.dialog label,.form fieldset {display:grid;gap:.5rem;min-width:0}
+.dialog input,.dialog select,.dialog textarea,.dialog button {font:inherit;min-height:44px;max-width:100%;padding:.6rem;box-sizing:border-box}
+.form fieldset {border:0;padding:0;gap:1rem}
+.form footer {display:flex;flex-wrap:wrap;gap:.75rem}
+
+.approvals {min-width:0;overflow-wrap:anywhere}
+.approvals nav {display:flex;flex-wrap:wrap;gap:.5rem;margin-block:1rem}
+.approvals [aria-pressed=true] {background:var(--ui-accent);color:white}
+.approvals ul {list-style:none;padding:0;display:grid;gap:.75rem}
+.approvals li {border:1px solid var(--ui-border);border-radius:.75rem;padding:1rem;min-width:0}
+.approvals input,.approvals textarea {box-sizing:border-box;width:100%;min-height:44px;max-width:100%;font:inherit;padding:.6rem}
+.loading {min-height:4rem;background:linear-gradient(90deg,#f0f5f1,#e5eee8,#f0f5f1);border-radius:.75rem;padding:1rem}
+
+.filters input,.filters select {box-sizing:border-box;width:100%;min-width:0}
+.filters label {flex:1 1 10rem}
+.details {display:grid;grid-template-columns:minmax(8rem,1fr) minmax(0,2fr);gap:.6rem 1rem;margin-block:1rem}
+.details dt {font-weight:600}
+.details dd {margin:0;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.bankQueue nav {display:flex;flex-wrap:wrap;gap:.5rem}
+.bankQueue button,.bankQueue a {min-height:44px;display:inline-flex;align-items:center}
+@media(max-width:640px){.details{grid-template-columns:minmax(0,1fr);gap:.25rem}.details dd{margin-bottom:.75rem}.filters{grid-template-columns:minmax(0,1fr)}.actions button{flex:1 1 auto}}
+/* Course and user directories only; other Admin screens retain their layout. */
+.directory {padding:1.25rem;box-shadow:0 2px 8px #173d2410;overflow-wrap:break-word}
+.heading {display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;margin-bottom:1.25rem}
+.heading h2 {font-size:1.25rem;line-height:1.4;margin:0;color:#163d2c}
+.heading p {margin:.3rem 0 0;color:#58685e;font-size:.925rem}
+.directory button {border:1px solid #ceddd4;border-radius:.6rem;background:white;color:#176143;padding:.55rem .8rem;font-weight:600;cursor:pointer}
+.directory button:disabled {opacity:.55;cursor:not-allowed}
+.directory button:hover:not(:disabled) {background:#edf8f1}
+.directory .primary {background:#16845c;color:white;border-color:#16845c}
+.directory .primary:hover:not(:disabled) {background:#106848}
+.directory .filters {padding:1rem;background:#f6faf7;border:1px solid #e0eae3;border-radius:.75rem;gap:.75rem}
+.directory .filters label {font-size:.875rem;font-weight:600;flex:1 1 9rem}
+.directory .filters input,.directory .filters select {border:1px solid #ceddd4;border-radius:.5rem;background:white;color:#253e30}
+.toolbarActions {display:flex;gap:.5rem;flex-wrap:wrap;align-items:center}
+.directory table {font-size:.9rem}
+.directory th {background:#f3f8f4;color:#496052;font-size:.8rem}
+.directory td {vertical-align:middle;line-height:1.5}
+.directory td:first-child {min-width:10rem;overflow-wrap:anywhere}
+.directory td p {margin:.25rem 0;color:#637168}
+.directory td:last-child {width:auto}
+.rowActions {display:grid;grid-template-columns:repeat(2,minmax(6.2rem,1fr));gap:.4rem;min-width:14rem}
+.rowActions button {font-size:.8rem;white-space:nowrap}
+.directory .danger {color:#a33131;border-color:#ecd3d3}
+.badge {display:inline-block;border-radius:1rem;background:#eaf4ee;color:#245b3b;padding:.2rem .55rem;font-size:.8rem}
+.empty {text-align:center;padding:2rem 1rem;border:1px dashed #cadcd0;border-radius:.75rem;background:#fafcfb}
+.empty h3 {font-size:1.05rem;margin:0 0 .5rem}
+.empty p {color:#637168;margin:0 0 1rem}
+.notice {display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:.5rem 1rem;background:#eaf7ee;border:1px solid #bddcc8;border-radius:.75rem;margin:1rem 0}
+.notice p {margin:0;color:#205739}
+.profileHeader,.profileActions {display:flex;align-items:center;gap:.75rem;flex-wrap:wrap}
+.profileHeader {margin:1rem 0}
+.profileHeader h3,.teachingHeading {margin:0;font-size:1.1rem;color:var(--ui-ink)}
+.profileFields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.85rem 1.25rem;margin:1rem 0}
+.profileFields>div {min-width:0}
+.profileFields dt {font-size:.82rem;color:var(--ui-muted)}
+.profileFields dd {margin:.15rem 0 0;color:var(--ui-ink);overflow-wrap:anywhere;white-space:pre-line}
+.teachingHeading,.profileActions {border-top:1px solid var(--ui-border);padding-top:1rem}
+.profileActions {margin-top:1.25rem}
+.profileForm fieldset {display:grid;gap:.85rem;border:0;padding:0;margin:1rem 0}
+.profileHint {margin:-.4rem 0 0;color:var(--ui-muted);font-size:.875rem}
+.profileForm label {font-weight:600}
+.profileForm input {width:100%;border:1px solid var(--ui-border-strong);border-radius:.5rem}
+.profileNotice {padding:.65rem .85rem;border-radius:.5rem;background:#eaf7ee;color:#205739}
+@media(max-width:480px){.profileFields{grid-template-columns:minmax(0,1fr);gap:.6rem}.profileActions button{flex:1}}
+@media(max-width:640px){.directory{padding:1rem}.directory .filters{display:flex;flex-direction:column;align-items:stretch}.directory .filters label{flex:auto}.toolbarActions button{flex:1}.directory td:first-child{min-width:0}.rowActions{min-width:0}.directory td{padding:.6rem .8rem}.heading{align-items:flex-start}.directory nav{justify-content:space-between}.directory nav button{padding:.5rem}}

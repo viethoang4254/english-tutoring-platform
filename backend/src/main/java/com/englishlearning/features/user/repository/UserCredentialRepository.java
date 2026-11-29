@@ -67,6 +67,22 @@ public class UserCredentialRepository {
         entityManager.createNativeQuery("UPDATE public.users SET email_verified=true,updated_at=:now WHERE id=:id")
                 .setParameter("id", id).setParameter("now", now).executeUpdate();
     }
+    public void changeVerifiedEmail(Long id, String email, java.time.Instant now) {
+        try {
+            entityManager.createNativeQuery("UPDATE public.users SET email=:email,email_verified=true,updated_at=:now WHERE id=:id")
+                    .setParameter("id",id).setParameter("email",email).setParameter("now",now).executeUpdate();
+        } catch (RuntimeException failure) {
+            for (Throwable cause=failure; cause!=null; cause=cause.getCause()) {
+                if (cause instanceof org.hibernate.exception.ConstraintViolationException constraint
+                        && "23505".equals(constraint.getSQLState()) && "uq_users_email".equals(constraint.getConstraintName()))
+                    throw new com.englishlearning.features.user.service.RegistrationConflict();
+            }
+            throw failure;
+        }
+        // Reset codes identify a user, so codes delivered to the former mailbox must expire here.
+        entityManager.createNativeQuery("UPDATE public.password_reset_credentials SET used_at=:now WHERE user_id=:id AND used_at IS NULL")
+                .setParameter("id",id).setParameter("now",now).executeUpdate();
+    }
     private Optional<CredentialSnapshot> query(String predicate, Object value) {
         // Scalar reads avoid returning a stale first-level-cache entity during the locked recheck.
         List<?> rows = entityManager.createNativeQuery(

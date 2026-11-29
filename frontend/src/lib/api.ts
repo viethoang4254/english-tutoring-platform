@@ -46,9 +46,10 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-export function apiRequest(path: string, init: RequestInit, format: "image/png"): Promise<Blob>;
+type BinaryType = "image/png" | "application/octet-stream";
+export function apiRequest(path: string, init: RequestInit, format: BinaryType): Promise<Blob>;
 export function apiRequest<T>(path: string, init?: RequestInit): Promise<T | undefined>;
-export async function apiRequest<T>(path: string, init: RequestInit = {}, format?: "image/png"): Promise<T | Blob | undefined> {
+export async function apiRequest<T>(path: string, init: RequestInit = {}, format?: BinaryType): Promise<T | Blob | undefined> {
   const url = apiUrl(path);
   const headers = new Headers(init.headers);
   if (!headers.has("Accept")) headers.set("Accept", format ?? "application/json");
@@ -57,7 +58,7 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}, format
   const response = await fetch(url, { ...init, headers, redirect: "error" });
   if (response.ok && format) {
     if (response.headers.get("content-type")?.split(";")[0].trim() !== format)
-      throw new ApiRequestError(response.status, "INVALID_RESPONSE", "Invalid image response.");
+      throw new ApiRequestError(response.status, "INVALID_RESPONSE", "Invalid binary response.");
     return response.blob();
   }
   if (response.status === 204) return undefined;

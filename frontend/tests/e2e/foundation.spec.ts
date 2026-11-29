@@ -8,7 +8,8 @@ test("landing page renders without overflow or browser errors", async ({ page })
   expect(response?.status()).toBe(200);
   await expect(page.locator("html")).toHaveAttribute("lang", "vi");
   await expect(page.getByRole("heading", { name: "Học tiếng Anh. Có người đồng hành." })).toBeVisible();
-  await expect(page.getByText("Khám phá giao diện danh sách khóa học với dữ liệu minh họa.", { exact: false })).toBeVisible();
+  const courses = page.getByRole("region", { name: "Khóa học trên nền tảng" });
+  await expect(courses.getByRole("link", {name:"Khám phá khóa học →"})).toHaveAttribute("href", "/courses");
   const fitsViewport = await page.evaluate(
     () => document.documentElement.scrollWidth <= window.innerWidth,
   );
@@ -30,7 +31,7 @@ test("landing navigation and separate registration links use existing forms", as
   await page.goto("/");
   const mobile = page.getByRole("navigation", { name: "Điều hướng di động" });
   if (page.viewportSize()!.width < 761) {
-    await page.getByText("Menu", { exact: false }).click();
+    await page.locator("details").filter({has:page.locator('nav[aria-label="Điều hướng di động"]')}).locator("summary").click();
     await expect(mobile).toBeVisible();
     await mobile.getByRole("link", { name: "Khóa học" }).click();
   } else {

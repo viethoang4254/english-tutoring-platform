@@ -20,6 +20,14 @@ public class EmailVerificationCredential {
         purpose = "INITIAL_VERIFICATION"; createdAt = now; expiresAt = now.plusSeconds(86400);
     }
     public Long getUserId() { return userId; }
+    public static EmailVerificationCredential emailChange(Long userId, String email, String hash, Instant now) {
+        var credential = new EmailVerificationCredential(userId, email, hash, now);
+        credential.purpose = "EMAIL_CHANGE";
+        return credential;
+    }
+    public boolean isEmailChange() { return "EMAIL_CHANGE".equals(purpose); }
+    public boolean usableChange(Instant now) { return isEmailChange() && usedAt == null && now.isBefore(expiresAt); }
+    public String targetEmail() { return targetEmail; }
     public boolean usable(String email, Instant now) {
         return "INITIAL_VERIFICATION".equals(purpose) && targetEmail.equals(email)
                 && usedAt == null && now.isBefore(expiresAt);

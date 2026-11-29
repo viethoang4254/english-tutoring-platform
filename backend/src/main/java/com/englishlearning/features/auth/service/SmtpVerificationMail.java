@@ -15,7 +15,8 @@ public class SmtpVerificationMail implements VerificationMail, PasswordResetMail
     }
     public void send(String email, String token) {
         deliver(email, "Verify your English Tutoring Platform email", "Your email verification code is:\n" + token
-                + "\n\nIt expires in 24 hours. If you did not register, ignore this email.");
+                + "\n\nEnter the code on the platform's /verify-email page. It expires in 24 hours."
+                + " If you were not expecting to verify this address, ignore this email.");
     }
     public void sendReset(String email, String token) {
         deliver(email, "Đặt lại mật khẩu", "Mã đặt lại mật khẩu của bạn:\n" + token

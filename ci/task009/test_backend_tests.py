@@ -26,6 +26,22 @@ class FeatureReportChecks(unittest.TestCase):
                         feature.tests("sample", ["ExampleTests"])
             self.assertTrue((root / "reports/sample.json").exists())
 
+    def test_admin_diagnostics_redact_messages_and_unknown_methods(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "backend/src/test/java/com/englishlearning/features/auth/security"
+            source.mkdir(parents=True)
+            (source / "AdminUserHttpTests.java").write_text("void knownCase() {}")
+            report = root / "report.xml"
+            report.write_text('<testsuite><testcase name="knownCase"><error type="java.util.NoSuchElementException" message="SECRET">at com.englishlearning.features.auth.security.AdminUserHttpTests.knownCase(AdminUserHttpTests.java:35)</error></testcase><testcase name="SECRET"><failure type="SECRET" message="SECRET"/></testcase></testsuite>')
+            with patch.object(feature.support, "REPO", root):
+                result = feature.admin_failure_report("AdminUserHttpTests", [report])
+            self.assertEqual(result[0]["method"], "knownCase")
+            self.assertEqual(result[0]["location"], "AdminUserHttpTests.java:35")
+            self.assertEqual(result[0]["exception"], "java.util.NoSuchElementException")
+            self.assertEqual(result[1]["method"], "redacted")
+            self.assertNotIn("SECRET", json.dumps(result))
+
     def test_success(self):
         self.check_report('tests="2" failures="0" errors="0" skipped="0"', True)
 
@@ -45,6 +61,7 @@ class FeatureReportChecks(unittest.TestCase):
             feature.main()
         self.assertEqual(executed, [
             ("feature-unit-http", None),
+            ("google-persistence", 15443),
             ("category-persistence", 15436),
             ("category-http", 15438),
             ("course-persistence", 15437),
@@ -52,7 +69,7 @@ class FeatureReportChecks(unittest.TestCase):
             ("receiving-persistence", 15441),
             ("payment-persistence", 15442),
         ])
-        self.assertEqual(len({port for _, port in executed[1:]}), 6)
+        self.assertEqual(len({port for _, port in executed[1:]}), 7)
 
     def test_main_requires_runner_guard_before_tests(self):
         with patch.object(feature.support, "root", side_effect=RuntimeError("Not CI")), patch.object(feature, "tests") as tests:
@@ -66,6 +83,7 @@ class FeatureReportChecks(unittest.TestCase):
             feature.main()
         self.assertIn("ReconciliationHttpTests", tests.call_args.args[1])
         self.assertIn("PaymentHttpTests", tests.call_args.args[1])
+        self.assertIn("CheckoutHttpTests", tests.call_args.args[1])
         payment = next(c for c in groups.call_args_list if c.args[0] == "payment-persistence")
         self.assertEqual(payment.args[3], ["task022c_payments", "task022d_reconciliation"])
         self.assertEqual(payment.args[4], ["PaymentPersistenceTests", "ReconciliationPersistenceTests"])

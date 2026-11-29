@@ -11,13 +11,14 @@ import time
 import xml.etree.ElementTree as ET
 import run as support
 
-UNIT = ["ReconciliationHttpTests", "PaymentMoneyTests", "VietQrTests", "PaymentHttpTests", "ReceivingAccountReviewHttpTests", "ReceivingSubmissionTests", "ReceivingImageTests", "ReceivingStorageTests", "ReceivingAccountHttpTests", "PublicCourseHttpTests", "EnrollmentServiceTests", "EnrollmentHttpTests", "CategoryServiceTests", "TeacherCategoryServiceTests", "CategoryHttpTests", "TeacherCategoryHttpTests",
+UNIT = ["ContactTests", "ContactHttpTests", "AdminAnalyticsHttpTests", "AdminCourseHttpTests", "StudentRegistrationHttpTests", "StudentRegistrationServiceTests", "TeacherReviewHttpTests", "TeacherApplicationQueueTests", "AdminUserServiceTests", "AdminUserHttpTests", "CalendarTransportTests", "CalendarSyncWorkerTests", "GoogleCryptoTests", "GoogleProviderTests", "GoogleServiceTests", "GoogleCalendarHttpTests", "AuthenticationHttpTests", "AuthenticationHttpsTests", "ReconciliationHttpTests", "PaymentMoneyTests", "VietQrTests", "PaymentHttpTests", "ReceivingAccountReviewHttpTests", "ReceivingSubmissionTests", "ReceivingImageTests", "ReceivingStorageTests", "ReceivingAccountHttpTests", "PublicCourseHttpTests", "EnrollmentServiceTests", "EnrollmentHttpTests", "CheckoutHttpTests", "CategoryServiceTests", "TeacherCategoryServiceTests", "CategoryHttpTests", "TeacherCategoryHttpTests",
         "CourseInputTests", "CourseServiceTests", "CourseHttpTests", "CalendarRangeTests", "CalendarRepositoryTests",
-        "TeacherCalendarHttpTests", "SchedulePlanTests", "SessionInputTests", "RescheduleInputTests", "SessionHttpTests",
+        "AssignmentHttpTests", "AssignmentDocumentHttpTests", "AssignmentDocumentFileTests", "GoogleDriveLinkTests",
+        "MeetingHttpTests", "StudentCalendarHttpTests", "TeacherCalendarHttpTests", "SchedulePlanTests", "SessionInputTests", "RescheduleInputTests", "SessionHttpTests",
         "SecurityBoundaryTests", "StudentProfileHttpTests", "TeacherOnboardingHttpTests", "ApiBoundaryTests"]
 
 
-GROUPS = {"feature-unit-http", "category-persistence", "category-http", "course-persistence", "enrollment-persistence", "receiving-persistence", "payment-persistence"}
+GROUPS = {"google-persistence", "feature-unit-http", "category-persistence", "category-http", "course-persistence", "enrollment-persistence", "receiving-persistence", "payment-persistence"}
 STAGES = {"group", "memory-preflight", "port-availability", "postgres-create",
           "postgres-readiness", "database-create", "empty-database-verification",
           "test-environment", "report-preparation", "maven-execution", "test-report-collection",
@@ -113,6 +114,35 @@ def reconciliation_report(files):
     return report
 
 
+
+ADMIN_DIAGNOSTIC_SUITES = {"AdminUserHttpTests", "AuthenticationHttpTests", "ReceivingAccountHttpTests"}
+
+
+def admin_failure_report(suite, files):
+    if suite not in ADMIN_DIAGNOSTIC_SUITES or len(files) != 1:
+        return []
+    source = support.REPO / "backend/src/test/java/com/englishlearning/features/auth/security" / (suite + ".java")
+    methods = set(re.findall(r"\bvoid\s+(\w+)\s*\(", source.read_text(encoding="utf-8")))
+    cases = []
+    for case in ET.parse(files[0]).getroot().findall("testcase"):
+        for node in case:
+            if node.tag not in {"failure", "error"}:
+                continue
+            name = case.get("name", "")
+            item = {"suite": suite, "method": name if name in methods else "redacted",
+                    "category": node.tag, "exception": node.get("type") if node.get("type") in
+                    EXCEPTIONS | {"java.util.NoSuchElementException", "jakarta.servlet.ServletException", "java.lang.IllegalStateException"} else "unclassified"}
+            status = re.fullmatch(r"Status expected:<(\d{3})> but was:<(\d{3})>", node.get("message", ""))
+            if status and all(100 <= int(v) <= 599 for v in status.groups()):
+                item.update(expected_status=int(status[1]), actual_status=int(status[2]))
+            frame = re.search(r"at com\.englishlearning\.features\.auth\.security\." + re.escape(suite) +
+                              r"\.(\w+)\(" + re.escape(suite) + r"\.java:([1-9][0-9]{0,3})\)", node.text or "")
+            if frame and frame[1] in methods:
+                item["location"] = suite + ".java:" + frame[2]
+            cases.append(item)
+    return cases
+
+
 def tests(label, suites, flags=()):
     reports = support.REPO / "backend/target/surefire-reports"
     with stage(label, "report-preparation"):
@@ -142,6 +172,12 @@ def tests(label, suites, flags=()):
                 result = []
                 for suite in suites:
                     files = list(reports.glob("TEST-*." + suite + ".xml"))
+                    if suite in ADMIN_DIAGNOSTIC_SUITES:
+                        details = admin_failure_report(suite, files)
+                        destination = support.root() / "reports"
+                        destination.mkdir(exist_ok=True)
+                        (destination / (suite + "-diagnostics.json")).write_text(json.dumps(details))
+                        print("Admin diagnostics: " + json.dumps(details), flush=True)
                     counts = {"tests": 0, "failures": 0, "errors": 0, "skipped": 0}
                     if len(files) == 1:
                         counts = {key: int(ET.parse(files[0]).getroot().attrib[key]) for key in counts}
@@ -150,6 +186,10 @@ def tests(label, suites, flags=()):
                 destination.mkdir(exist_ok=True)
                 (destination / (label + ".json")).write_text(json.dumps(result, indent=2))
                 print(label + ": " + json.dumps(result))
+                print(json.dumps({"event": "test-execution-evidence",
+                                  "group": label if label in GROUPS else "unknown",
+                                  "status": "reported-tests" if any(r["tests"] > 0 for r in result)
+                                  else "no-tests-reported-startup-unconfirmed"}), flush=True)
                 support.require(all(r["tests"] > 0 and not (r["failures"] or r["errors"] or r["skipped"]) for r in result),
                                 "Required feature suite failed, missing or skipped")
         except Exception:
@@ -242,6 +282,9 @@ def main():
     support.root()
     with stage("feature-unit-http", "group"):
         tests("feature-unit-http", UNIT)
+    with stage("google-persistence", "group"):
+        database_group("google-persistence", 15443, "task_c3_test", ["task_c3_google"],
+                       ["GooglePersistenceTests"], ["-DgooglePersistence=true"], "GOOGLE")
     with stage("category-persistence", "group"):
         database_group("category-persistence", 15436, "task034_test",
                        ["task034_categories", "task034_migration_clean", "task034_migration_conflict"],

@@ -35,3 +35,17 @@ export function localToInstant(local:string,zone:string) {
   if(matches.length!==1)throw new Error(matches.length?"Giờ này xuất hiện hai lần do đổi giờ mùa hè. Hãy chọn giờ khác.":"Giờ này không tồn tại trong múi giờ khóa học. Hãy chọn giờ khác.");
   return matches[0];
 }
+
+
+// Compare wall-clock times in the course zone; PostgreSQL generation stays authoritative.
+export function firstPlannedLesson(startDate:string, rules:WeeklyRule[]):string | undefined {
+  const firstDay=new Date(startDate+"T00:00:00Z");
+  let first:string | undefined;
+  for(const rule of rules){
+    const offset=(rule.dayOfWeek-firstDay.getUTCDay()+7)%7;
+    const date=new Date(firstDay.getTime()+offset*86400000).toISOString().slice(0,10);
+    const candidate=date+"T"+rule.startTime;
+    if(!first||candidate<first)first=candidate;
+  }
+  return first;
+}

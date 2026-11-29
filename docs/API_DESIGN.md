@@ -767,6 +767,18 @@ DM-COURSE-001, INV-002; AR-015.
 
 ## 8. Category / Topic
 
+### Admin category management
+
+`GET /api/v1/admin/categories` requires a verified, unlocked Admin. The optional
+`search` parameter accepts up to 100 characters and rejects control characters.
+Search matches a literal, case-insensitive substring of the category name. It can
+be combined with `active=true|false`. Filtering precedes ID-ordered pagination.
+
+`DELETE /api/v1/admin/categories/{categoryId}` returns 204 for an unused category,
+404 for a missing category and 409 `CATEGORY_IN_USE` when a course references it.
+An Admin can deactivate a referenced category through the existing PATCH with
+`{"active":false}`, preserving its course references.
+
 ### TASK-034 Phase 1 — bounded Admin Category API
 
 Bearer-only; current verified, unlocked ADMIN required. No refresh-cookie authentication,
@@ -1038,8 +1050,30 @@ SUBMITTED requires submitted_at; GRADED requires submitted_at, graded_at and gra
 Backend identity determines author/grader, never client-selected authority. Result
 is a permitted Submission projection, not separate CRUD. Student own-work privacy
 and nested Teacher ownership apply to lists/details. File bytes reside in Storage.
-Exact retry/update/late-work DTOs and result visibility remain DEFERRED; a missing
-score is not fabricated as zero.
+Batch 6.2 permits saving a Google Drive sharing link as a draft and one final submission before the assignment
+deadline. At the deadline, drafts become read-only. An identical final retry returns
+the original receipt, including its submission time. Changing a final answer or
+making a first submission after the deadline is disallowed.
+
+Student reads and writes are scoped to the authenticated Student's own ACTIVE,
+paid enrollment and a published assignment in that course. Under
+`/api/v1/student/enrollments/{enrollmentId}/assignments`, the collection lists
+published work with the Student's submission status. `GET /{assignmentId}` returns
+the assignment, the Student's answer and the actual submission time, when present.
+`PUT /{assignmentId}/submission` saves a draft and `POST /{assignmentId}/submission`
+finalizes it. Both accept `answer` containing an HTTPS sharing URL for a Google Drive file or folder, or a Google Docs, Sheets or Slides document. The server validates the URL without visiting it. The Student grants the Teacher access in Google Drive. Earlier text submissions remain readable, and an identical final retry returns the original receipt. The response provides a validated `driveUrl` for clickable answers. The server supplies the author, state and time.
+
+The owning Teacher can read submitted work at `GET /api/v1/teacher/courses/{courseId}/assignments/{assignmentId}/submissions`. Each row includes the Student's name and ID, submission time, original `answer` and a validated `driveUrl` when present. The Teacher can read earlier text answers as plain text. Draft answers remain private.
+
+#### Batch 6.3 grading
+
+The owning approved Teacher uses `PUT /api/v1/teacher/courses/{courseId}/assignments/{assignmentId}/submissions/{studentId}/grade`. The assignment/Student pair identifies one submission. Only final work is addressable. Send numeric `score` or null, plain-text `feedback` or null, and `expectedGradedAt` (null for the first grade, otherwise the exact previously returned timestamp). Supply at least one of score and feedback. Scores range from zero through the assignment maximum with up to two decimal places. Feedback supports up to 4,000 characters. Each PUT replaces both values.
+
+A successful save returns HTTP 200 with `{score, feedback, gradedAt}`. Identical retries preserve the grading timestamp. A different edit based on an older result returns HTTP 409 `GRADE_CHANGED`; reread the submitted-work list before editing again. Role, current account eligibility and course ownership are enforced before the submission is locked. Out-of-scope or unsubmitted work is unavailable. Invalid grading input returns HTTP 400. V17 already stores the grader, result, grading timestamp and submission receipt. No additional migration is needed.
+
+Teacher list rows and the authorized Student detail expose nullable `grade`. Student list/detail status distinguishes SUBMITTED from GRADED. The Student receives the result only for their own work in their authorized ACTIVE course. A feedback-only grade has a null score. The answer, Drive link and original `submittedAt` remain available after grading.
+
+Under either authorized Teacher or Student assignment detail route, `GET /documents` lists attached documents and `GET /documents/{documentId}` downloads a private attachment. The owning Teacher can attach a PDF or DOCX up to 5 MiB with multipart `POST /documents` (field `file`) and replace it with `POST /documents/{documentId}` while the assignment is a draft. Downloads pass through Spring authorization. The backend requires a private `assignment-documents` bucket for uploads. A Teacher can alternatively supply a restricted Google Drive document link and manage access to that file in Drive. Instructions are optional when publishing with a document.
 
 References: FR-ASN-004, FR-ASN-005, FR-ASN-006, NFR-DATA-001;
 BR-ASN-001, BR-ASN-002, BR-ASN-003, BR-TEA-003;
@@ -1166,7 +1200,18 @@ keep their historical account reference.
 Receiving bank information is private, never public Teacher/Course discovery.
 Resolve it through Course ownership and preserve historical references.
 provider_account_ref is omitted from Physical V1 and is not an API contract.
-Exact verification, input/projection and integration contract remain DEFERRED.
+Bank ownership verification and bank reconciliation remain separate integration contracts.
+
+#### Rejected receiving-account applications
+
+The eligible owning Teacher can read the Admin's rejection reason on the current rejected application. The list masks account numbers. The authenticated detail supplies editable bank details. The Teacher can request the private QR through the existing authorized image endpoint.
+
+| Method and path under `/api/v1/teacher/payment-accounts` | Result |
+| --- | --- |
+| `POST /{id}/resubmit` | Submit corrected `bankBin`, `holderName` and `accountNumber` as multipart data. Supply a PNG/JPEG `qrImage` to replace the evidence or omit it to retain the verified original image. Requires a UUID `Idempotency-Key`. Returns the new PENDING, INACTIVE application (201), or the existing result on an identical retry (200). |
+| `DELETE /{id}` | Withdraw the owning Teacher's current rejected, inactive application (204). The Admin decision, reason, original evidence and historical payment references remain. Durable withdrawal requires V16. The updated backend returns 503 if the marker is unavailable. |
+
+Both operations use the existing header-bearer Teacher authorization. Another Teacher's application returns 404. An ineligible application state returns 409. A correction enters the existing Admin pending-review queue. The current approved receiving account continues to receive payments until Admin approves its replacement.
 
 References: FR-PAY-007, FR-PAY-008, FR-AUTH-012, FR-AUTH-013;
 BR-PAY-006, BR-PAY-007, BR-AUTH-007; DM-PAY-002, INV-015; AR-019.
@@ -1627,7 +1672,7 @@ source use cases remain applicable even where the capability is approved.
 | UC-SCH-SESSION-01 | 9: Individual adjustment; rescheduling consequences deferred. |
 | UC-ASN-MANAGE-01 | 10: Owned-Session work definition; format/management details deferred. |
 | UC-ASN-VIEW-01 | 10 and 12: Authorized Assignment reads; availability/format deferred. |
-| UC-ASN-SUBMIT-01 | 11: Own work submission; one current Submission; exact payload/late-work rules deferred. |
+| UC-ASN-SUBMIT-01 | Section 11 defines private Drive-link drafts, one final submission before the deadline and idempotent receipt retrieval. |
 | UC-ASN-INSPECT-01 | 11: Owned-Course work/result inspection; owning Teacher grading, with required evidence. |
 | UC-ASN-RESULT-01 | 11: Authorized own work/result viewing; result on Submission; availability details deferred. |
 | UC-STU-ENROLL-01 | 12 and 15: Four-state unique Enrollment, capacity/cutoff; workflow edges deferred. |
@@ -1838,3 +1883,126 @@ The approved Teacher manual reconciliation endpoints and evidence DTO are specif
 proposal for this bounded workflow. Only eligible owning Teachers may decide; Admin
 monitoring is not Payment-confirmation authority. Business conflicts return HTTP 409
 with a committed immutable FAILED attempt. Implementation remains pending CI acceptance.
+
+
+## Stage C1 approved addition — Student Calendar
+
+`GET /api/v1/student/calendar/sessions` is a read-only, JWT-authenticated STUDENT API.
+It projects only the caller's ACTIVE enrollments with a CONFIRMED payment in PUBLISHED
+courses. Locked accounts are denied. Includes SCHEDULED and CANCELLED sessions; excludes
+Meet URLs and protected content. This approved calendar projection does not approve
+other planned protected-content or Google integration endpoints.
+
+Required `from` and `to` use offset-bearing ISO timestamps with `from < to` and a maximum
+62-day elapsed range. Defaults: `page=0`, `size=20`; size 1–100, nonnegative page with
+32-bit-safe offset. Unknown/duplicate parameters and request bodies return 400.
+Overlap is `start < to && end > from`, ordered by Session start and ID, with no duplicates.
+Response: `{items,page,size,hasNext}` and no-store caching. Items: `id`, `courseId`,
+`courseTitle`, `teacherDisplayName`, `sessionNumber`, `title`, `startsAt`, `endsAt`,
+`timezone`, `status`, `rescheduled`. IDs are decimal strings; dates are UTC instants;
+rescheduled derives from existing history. Missing/locked authentication: 401;
+non-Student: 403; infrastructure unavailable: sanitized 503.
+See [Stage C1](STAGE_C1_STUDENT_CALENDAR.md) for verification and remaining scope.
+
+## Stage C3 approved Google connection API
+
+This approved C3 scope supersedes the previous single-organization OAuth assumption for this integration. JWT login and protected Meet/Calendar session APIs remain unchanged. See [STAGE_C3_GOOGLE_OAUTH.md](STAGE_C3_GOOGLE_OAUTH.md) for protocol and deployment details.
+
+| Method/path (under `/api/v1`) | Contract |
+|---|---|
+| GET `/integrations/google-calendar` | Authenticated eligible Student/Teacher; safe `connection` object plus masked `csrfToken`. No credentials. |
+| POST `/integrations/google-calendar/connect` | Same eligibility plus dedicated cookie/header CSRF; empty body/query. Returns Google `authorizationUrl`, sets short-lived HttpOnly browser-binding cookie. |
+| GET `/integrations/google-calendar/callback` | No JWT required; single-use state/browser intent establishes the local user. Validates code/identity/scopes, then 303 to configured frontend `/account?googleCalendar=<fixed-result>`. |
+| DELETE `/integrations/google-calendar` | Owner from JWT, CSRF required; immediately removes local credentials, then attempts revocation. Returns `disconnected` and `remoteRevoked`. |
+
+Responses use no-store. Status values are UNAVAILABLE (configuration), DISCONNECTED, CONNECTED, RECONNECT_REQUIRED. `synchronizationAvailable` is always false in C3. Only verified Google email is displayed. No user-selected return URL, user ID, scopes, token or bank/Meet information is accepted or returned. Callback errors expose fixed codes only.
+
+A disconnect commits REVOCATION_PENDING, erases local credentials and retains the unique verified subject. Only the original transition may send a revocation request, outside the transaction. Only a positive acknowledgement releases the subject. A PostgreSQL sequence and subject release record require fresh consent after release. A timeout, process crash or uncertain acknowledgement leaves the claim blocked across restarts. There is no automatic retry, lease expiry or self-service override. To change Google subjects, disconnect successfully before starting new consent.
+
+## Stage C4 personal calendar synchronization
+
+The owner status GET may include sync.state, pending, failed and lastSuccess. An eligible connected Student or Teacher may POST /api/v1/integrations/google-calendar/sync with the integration CSRF token to retry exhausted work (202). See [implementation and operations](STAGE_C4_CALENDAR_SYNC.md).
+
+When the connection reports `synchronizationAvailable: true`, the updated backend also returns `popupReminderMinutes: 15` at the top level. This describes the policy on synchronized events. Receipt of a device notification is outside this API.
+
+### Admin Batch 1 CRUD extension (hosted verification pending)
+
+All endpoints require a current unlocked, verified ADMIN. Mutations additionally
+require the HttpOnly `ADMIN-XSRF-TOKEN` cookie and masked `X-XSRF-TOKEN` header
+obtained from `GET /api/v1/admin/csrf`; responses are no-store.
+
+| Method / path (under /api/v1) | Contract |
+| --- | --- |
+| POST /admin/users | STUDENT registration or TEACHER PENDING onboarding; supplied password/confirmation; no ADMIN role |
+| GET /admin/users | page/size/search/role/locked; stable user ID order, hasNext |
+| GET /admin/users/{id} | Directory identity/status fields plus username, phone, address, dateOfBirth, createdAt, updatedAt, pendingEmail and the current Teacher profile when present. Email and emailVerified refer to the effective login address. |
+| PATCH /admin/users/{id}/profile | An unlocked, verified Admin can submit a nonempty subset of fullName, email and phone for a managed Student or Teacher. Returns the updated detail. Unknown fields, security fields and invalid values are rejected. |
+| PATCH /admin/users/{id}/lock | locked boolean; revokes refresh sessions on lock |
+| DELETE /admin/users/{id} | 204 only after permanent transactional deletion; 409 USER_DEPENDENCIES_EXIST on protected dependencies |
+| GET /admin/teacher-applications | status/page/size and optional literal name/email search; pending endpoint retained |
+| GET /admin/payment-accounts | status/page/size; pending endpoint retained; masked account numbers and holder name |
+
+Existing Teacher and receiving-account detail/approve/reject routes are reused.
+Phone uses the Vietnamese mobile validation and +84 storage format from
+registration. A different canonical email starts mailbox verification using
+the existing EMAIL_CHANGE credential. The current login and verification flag
+remain effective until the recipient submits the single-use code to
+`POST /api/v1/auth/email-verification`. An address already in use is rejected.
+Changing a name or phone alone does not initiate email verification.
+Self and other ADMIN accounts cannot be edited, locked or deleted. Deletion checks
+all incoming user FKs and the non-FK Calendar outbox, preserves business history,
+and cleans only the three reviewed auth credential tables. Unknown composite FK
+shapes or incoming references to those auth tables fail closed. No SQL migration
+or external credential revocation is performed. Missing/deleted accounts fail
+normal authentication lookup. Account audit logs retain IDs/action only.
+Bank review history is platform review, not bank verification or payment confirmation.
+
+
+### Admin Batch 2 — course oversight
+
+- GET /api/v1/admin/courses: page (default 0), size (1–100, default 20),
+  search (literal title substring, max 100), teacherId, categoryId, status
+  (DRAFT/PUBLISHED/COMPLETED/CANCELLED/ARCHIVED). Unknown/duplicate parameters rejected.
+  Stable course-ID ordering; items/page/size/hasNext; no-store.
+- GET /api/v1/admin/courses/{id}: same safe course projection for one course;
+  404 when absent. Authenticated, verified, unlocked ADMIN required by filter and service.
+- Projection: ID/name/description/base tuition, Teacher ID/name, category ID/name,
+  status/timezone, all enrollment count, ACTIVE count, planned/recorded/SCHEDULED session
+  counts and earliest start/latest end of SCHEDULED sessions. Includes historical
+  enrollments; does not claim payment confirmation, attendance permission or delivery.
+- No Meet URL, session content, attendee email, payment details or OAuth credentials.
+  No mutation endpoint or Admin override of Teacher ownership. Existing 400/401/403/404
+  and sanitized infrastructure error contracts apply. No schema changes.
+
+## Admin Batch 3 — read-only analytics
+
+`GET /api/v1/admin/analytics/overview?range=7|30|90|all`
+
+Verified, unlocked ADMIN only; Student/Teacher denied. No write endpoints. Missing
+range defaults to 30; empty/unknown/duplicate ranges, extra parameters and GET bodies
+are HTTP 400. Safe infrastructure errors are HTTP 503; no-store on responses.
+
+One repeatable-read snapshot returns `range`, `timezone`, `from` (null for all),
+`asOf`, `totals`, `period`, `days`, `courseTuition`, `moreCourses`, `teacherTuition`,
+`moreTeachers`. Global totals cover retained records and current statuses. Approved
+Teachers count distinct TEACHER users with any APPROVED application, independently of
+locked status. Pending applications are counted separately. Enrollment totals cover
+all states and do not imply participation eligibility.
+
+Payment record counts distinguish CONFIRMED/PENDING/EXPIRED/CANCELLED (no REJECTED
+payment state). Sum only CONFIRMED `final_amount` as decimal-string ApiMoney/VND.
+Amounts are gross recorded tuition paid directly to Teachers, not platform revenue,
+verified bank balances or refund-adjusted net income. Bank feed transactions are not
+joined, so unmatched bank transfers and repeated attempts do not multiply payments.
+
+For 7/30/90: start at midnight Asia/Ho_Chi_Minh, N-1 days before today's local date;
+include timestamps >= start and < asOf. For all: no lower bound, still < asOf.
+Activity uses created_at for users/courses/enrollments, confirmed_at for currently
+CONFIRMED payments. Daily date grouping uses the same zone; days without activity
+are omitted. No daily series for all-time. Inventory cards ignore the period filter.
+
+Course and Teacher period breakdowns each return at most 20 rows, descending summed
+amount then ascending ID. More flags indicate truncation; global and period totals
+remain exact. Only course/Teacher IDs and names, payment counts and amounts are
+returned. No Student rows, private banking data, Google secrets or Meet URLs.
+No migrations or Admin payment/course mutation authority are introduced.

@@ -117,7 +117,7 @@ public class SecurityConfiguration {
                         .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/auth/password/change").hasAnyRole("STUDENT","TEACHER","ADMIN")
                         .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/auth/csrf").permitAll()
                         .requestMatchers(org.springframework.http.HttpMethod.POST,
-                                "/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/logout",
+                                "/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/logout", "/api/v1/auth/contact",
                                 "/api/v1/auth/register/student", "/api/v1/auth/register/teacher",
                                 "/api/v1/auth/email-verification",
                                 "/api/v1/auth/email-verification/resend",
@@ -150,20 +150,39 @@ public class SecurityConfiguration {
                 .requestCache(cache -> cache.disable())
                 .formLogin(form -> form.disable()).httpBasic(basic -> basic.disable()).logout(logout -> logout.disable())
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/public/courses", "/api/v1/public/courses/{courseId}", "/api/v1/public/courses/{courseId}/cover").permitAll()
+                        .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/public/categories", "/api/v1/public/courses", "/api/v1/public/courses/{courseId}", "/api/v1/public/courses/{courseId}/cover").permitAll()
+                        .requestMatchers(org.springframework.http.HttpMethod.GET,
+                                "/api/v1/student/enrollments/{enrollmentId}/assignments/{assignmentId}/documents",
+                                "/api/v1/student/enrollments/{enrollmentId}/assignments/{assignmentId}/documents/{documentId}").hasRole("STUDENT")
+                        .requestMatchers(org.springframework.http.HttpMethod.GET,
+                                "/api/v1/teacher/courses/{courseId}/assignments/{assignmentId}/documents",
+                                "/api/v1/teacher/courses/{courseId}/assignments/{assignmentId}/documents/{documentId}").access(SecurityConfiguration::approvedTeacher)
+                        .requestMatchers(org.springframework.http.HttpMethod.POST,
+                                "/api/v1/teacher/courses/{courseId}/assignments/{assignmentId}/documents",
+                                "/api/v1/teacher/courses/{courseId}/assignments/{assignmentId}/documents/{documentId}").access(SecurityConfiguration::approvedTeacher)
+                        .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/student/enrollments/{enrollmentId}/assignments",
+                                "/api/v1/student/enrollments/{enrollmentId}/assignments/{assignmentId}").hasRole("STUDENT")
+                        .requestMatchers(org.springframework.http.HttpMethod.PUT, "/api/v1/student/enrollments/{enrollmentId}/assignments/{assignmentId}/submission").hasRole("STUDENT")
+                        .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/student/enrollments/{enrollmentId}/assignments/{assignmentId}/submission").hasRole("STUDENT")
+                        .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/teacher/courses/{courseId}/assignments",
+                                "/api/v1/teacher/courses/{courseId}/assignments/{assignmentId}/submissions").access(SecurityConfiguration::approvedTeacher)
+                        .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/teacher/courses/{courseId}/assignments", "/api/v1/teacher/courses/{courseId}/assignments/{assignmentId}/publish").access(SecurityConfiguration::approvedTeacher)
+                        .requestMatchers(org.springframework.http.HttpMethod.PUT, "/api/v1/teacher/courses/{courseId}/assignments/{assignmentId}",
+                                "/api/v1/teacher/courses/{courseId}/assignments/{assignmentId}/submissions/{studentId}/grade").access(SecurityConfiguration::approvedTeacher)
+                        .requestMatchers(org.springframework.http.HttpMethod.DELETE, "/api/v1/teacher/courses/{courseId}/assignments/{assignmentId}").access(SecurityConfiguration::approvedTeacher)
                         .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/student/enrollments/{enrollmentId}/payments").hasRole("STUDENT")
                         .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/student/payments/{paymentId}", "/api/v1/student/payments/{paymentId}/qr-image", "/api/v1/student/enrollments/{enrollmentId}/payments/latest", "/api/v1/student/enrollments/{enrollmentId}/course-access").hasRole("STUDENT")
                         .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/student/courses/{courseId}/enrollment",
                                 "/api/v1/student/enrollments/{enrollmentId}/renew", "/api/v1/student/enrollments/{enrollmentId}/cancel").hasRole("STUDENT")
-                        .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/student/enrollments", "/api/v1/student/enrollments/{enrollmentId}").hasRole("STUDENT")
+                        .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/student/sessions/{sessionId}/join", "/api/v1/student/calendar/sessions", "/api/v1/student/enrollments", "/api/v1/student/enrollments/{enrollmentId}", "/api/v1/student/courses/{courseId}/checkout").hasRole("STUDENT")
                         .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/teacher/courses/{courseId}/payments", "/api/v1/teacher/courses/{courseId}/payments/{paymentId}", "/api/v1/teacher/courses/{courseId}/payments/{paymentId}/attempts").access(SecurityConfiguration::approvedTeacher)
                         .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/teacher/courses/{courseId}/payments/{paymentId}/confirm-manually", "/api/v1/teacher/courses/{courseId}/payments/{paymentId}/reconcile-late").access(SecurityConfiguration::approvedTeacher)
                         .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/teacher/courses/{courseId}/enrollments").access(SecurityConfiguration::approvedTeacher)
-                        .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/teacher/courses", "/api/v1/teacher/courses/{courseId}").access(SecurityConfiguration::approvedTeacher)
+                        .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/teacher/courses/{courseId}/meeting", "/api/v1/teacher/courses", "/api/v1/teacher/courses/{courseId}").access(SecurityConfiguration::approvedTeacher)
                         .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/teacher/courses", "/api/v1/teacher/courses/{courseId}/publish").access(SecurityConfiguration::approvedTeacher)
                         .requestMatchers(org.springframework.http.HttpMethod.PATCH, "/api/v1/teacher/courses/{courseId}").access(SecurityConfiguration::approvedTeacher)
                         .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/teacher/courses/{courseId}/cover", "/api/v1/teacher/courses/{courseId}/schedule", "/api/v1/teacher/courses/{courseId}/outline").access(SecurityConfiguration::approvedTeacher)
-                        .requestMatchers(org.springframework.http.HttpMethod.PUT, "/api/v1/teacher/courses/{courseId}/cover", "/api/v1/teacher/courses/{courseId}/schedule", "/api/v1/teacher/courses/{courseId}/outline").access(SecurityConfiguration::approvedTeacher)
+                        .requestMatchers(org.springframework.http.HttpMethod.PUT, "/api/v1/teacher/courses/{courseId}/meeting", "/api/v1/teacher/courses/{courseId}/cover", "/api/v1/teacher/courses/{courseId}/schedule", "/api/v1/teacher/courses/{courseId}/outline").access(SecurityConfiguration::approvedTeacher)
                         .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/teacher/courses/{courseId}/sessions/generate").access(SecurityConfiguration::approvedTeacher)
                         .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/teacher/courses/{courseId}/sessions", "/api/v1/teacher/courses/{courseId}/sessions/{sessionId}").access(SecurityConfiguration::approvedTeacher)
                         .requestMatchers(org.springframework.http.HttpMethod.PATCH, "/api/v1/teacher/courses/{courseId}/sessions/{sessionId}").access(SecurityConfiguration::approvedTeacher)
@@ -173,6 +192,7 @@ public class SecurityConfiguration {
                         .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/admin/categories").access(SecurityConfiguration::verifiedAdmin)
                         .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/admin/categories").access(SecurityConfiguration::verifiedAdmin)
                         .requestMatchers(org.springframework.http.HttpMethod.PATCH, "/api/v1/admin/categories/{categoryId}").access(SecurityConfiguration::verifiedAdmin)
+                        .requestMatchers(org.springframework.http.HttpMethod.DELETE, "/api/v1/admin/categories/{categoryId}").access(SecurityConfiguration::verifiedAdmin)
                         .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/admin/teacher-applications/pending",
                                 "/api/v1/admin/teacher-applications/{applicationId}")
                         .access(SecurityConfiguration::verifiedAdmin)
@@ -188,7 +208,8 @@ public class SecurityConfiguration {
                         .requestMatchers(org.springframework.http.HttpMethod.PATCH, "/api/v1/users/me/profile").hasAnyRole("STUDENT", "TEACHER")
                         .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/users/me")
                         .hasAnyRole("STUDENT", "TEACHER", "ADMIN")
-                        .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/teacher/payment-accounts").access(SecurityConfiguration::approvedTeacher)
+                        .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/teacher/payment-accounts", "/api/v1/teacher/payment-accounts/{id}/resubmit").access(SecurityConfiguration::approvedTeacher)
+                        .requestMatchers(org.springframework.http.HttpMethod.DELETE, "/api/v1/teacher/payment-accounts/{id}").access(SecurityConfiguration::approvedTeacher)
                         .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/teacher/payment-accounts", "/api/v1/teacher/payment-accounts/{id}", "/api/v1/teacher/payment-accounts/{id}/qr-image").access(SecurityConfiguration::approvedTeacher)
                         .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/admin/payment-accounts/{id}/qr-image").access(SecurityConfiguration::verifiedAdmin)
                         .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/admin/payment-accounts/pending", "/api/v1/admin/payment-accounts/{id}").access(SecurityConfiguration::verifiedAdmin)

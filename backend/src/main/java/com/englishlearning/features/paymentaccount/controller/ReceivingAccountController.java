@@ -16,15 +16,32 @@ public class ReceivingAccountController {
     public ReceivingAccountController(ReceivingAccountService service){this.service=service;}
     @PostMapping(value="/api/v1/teacher/payment-accounts",consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<?> submit(@AuthenticationPrincipal AccountPrincipal actor,MultipartHttpServletRequest request) throws IOException {
+        return submit(actor.id(),null,request);
+    }
+    @PostMapping(value="/api/v1/teacher/payment-accounts/{id}/resubmit",consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<?> resubmit(@AuthenticationPrincipal AccountPrincipal actor,@PathVariable String id,MultipartHttpServletRequest request) throws IOException {
+        return submit(actor.id(),id(id),request);
+    }
+    private ResponseEntity<?> submit(long actor,Long rejectedId,MultipartHttpServletRequest request) throws IOException {
         if(request.getQueryString()!=null || !request.getParameterMap().keySet().equals(Set.of("bankBin","holderName","accountNumber"))
             || request.getParameterMap().values().stream().anyMatch(v->v.length!=1)
-            || !request.getMultiFileMap().keySet().equals(Set.of("qrImage")) || request.getFiles("qrImage").size()!=1
+            || !Set.of("qrImage").containsAll(request.getMultiFileMap().keySet()) || request.getFiles("qrImage").size()>1
             || Collections.list(request.getHeaders("Idempotency-Key")).size()!=1)throw invalid();
         MultipartFile file=request.getFile("qrImage");
-        if(file==null||file.isEmpty()||file.getSize()>QrImage.MAX||!Set.of("image/png","image/jpeg").contains(Objects.toString(file.getContentType(),"")))throw invalid();
-        byte[] bytes;try(var in=file.getInputStream()){bytes=in.readNBytes(QrImage.MAX+1);}
-        var r=service.submit(actor.id(),request.getParameter("bankBin"),request.getParameter("holderName"),request.getParameter("accountNumber"),request.getHeader("Idempotency-Key"),bytes);
+        if(file==null && rejectedId==null)throw invalid();
+        byte[] bytes=null;
+        if(file!=null) {
+            if(file.isEmpty()||file.getSize()>QrImage.MAX||!Set.of("image/png","image/jpeg").contains(Objects.toString(file.getContentType(),"")))throw invalid();
+            try(var in=file.getInputStream()){bytes=in.readNBytes(QrImage.MAX+1);}
+        }
+        String bank=request.getParameter("bankBin"),holder=request.getParameter("holderName"),number=request.getParameter("accountNumber"),key=request.getHeader("Idempotency-Key");
+        var r=rejectedId==null?service.submit(actor,bank,holder,number,key,bytes):service.resubmit(actor,rejectedId,bank,holder,number,key,bytes);
         return ResponseEntity.status(r.created()?201:200).location(URI.create("/api/v1/teacher/payment-accounts/"+r.account().id().decimal())).cacheControl(CacheControl.noStore()).body(r.account());
+    }
+    @DeleteMapping("/api/v1/teacher/payment-accounts/{id}")
+    public ResponseEntity<Void> withdraw(@AuthenticationPrincipal AccountPrincipal actor,@PathVariable String id,HttpServletRequest request)throws IOException {
+        query(request,Set.of());service.withdraw(actor.id(),id(id));
+        return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
     }
     @GetMapping("/api/v1/teacher/payment-accounts")
     public ResponseEntity<?> list(@AuthenticationPrincipal AccountPrincipal actor,HttpServletRequest r)throws IOException {

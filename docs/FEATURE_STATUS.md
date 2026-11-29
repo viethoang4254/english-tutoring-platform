@@ -21,16 +21,14 @@ The planning-readiness column is a reference snapshot of TASK_BREAKDOWN. Complet
 
 ## 2. Current Implementation Summary
 
-The repository contains the Spring Boot technical foundation, Next.js technical foundation, environment-bound datasource/JPA/PostgreSQL connectivity setup, foundation tests and a neutral frontend shell. Completed connectivity includes recorded local and Supabase development verification.
-
-Flyway and the approved 22-table Physical V1 migration are implemented and verified on disposable local PostgreSQL under TASK-004. Supabase development V1 is deployed, independently verified read-only and accepted as the development database baseline; see Section 8, TASK-004. The current-account controller and Batch 2 login/refresh/logout/CSRF HTTP endpoints are implemented; Batch 3 Student registration/initial-email verification/resend are implemented and locally verified; other business controllers, production deployment and CI remain unimplemented; TASK-006 supplies JWT validation/default deny and a minimal read-only User mapping for current-account resolution.
+The consolidated source includes the three role dashboards, public discovery, course enrollment and payments, scheduling, Calendar integration and assignments through Batch 6.2. The accepted TEST database is PostgreSQL 17.11 at Flyway V17. The dated evidence below records which checks ran locally, on hosted CI and against TEST.
 
 | Active task status | Count |
 |---|---:|
-| DONE | 8 |
-| TODO | 20 |
-| BLOCKED | 7 |
-| IN_PROGRESS | 3 |
+| DONE | 9 |
+| TODO | 5 |
+| BLOCKED | 3 |
+| IN_PROGRESS | 21 |
 | Total | 38 |
 
 Planning readiness: 27 TODO, 8 DEFERRED and 3 preserved completed foundations. Eight retired task IDs are tracked separately. TASK-031 is DONE for documentation/operational guidance only. This documentation reconciliation does not establish application implementation or verification.
@@ -50,35 +48,35 @@ Each current active task appears exactly once below. Responsibilities and readin
 | TASK-007 | Student registration and shared authentication sessions | DONE | TODO | Accepted 2026-10-14: mandatory registration/verification, session and browser-security criteria passed; see final acceptance matrix in Section 8. |
 | TASK-008 | Dedicated password change and recovery | DONE | TODO | Logged-in Change Password and six-digit OTP recovery passed isolated backend/PostgreSQL and live desktop/mobile acceptance on 2026-10-16; see final evidence below. |
 | TASK-009 | Current account and own personal profile | IN_PROGRESS | TODO | Current-account read and bounded Student profile view/edit implemented; Teacher own-profile scope remains. See Student profile evidence below. |
-| TASK-010 | Teacher-owned Course management | TODO | TODO | No implementation evidence. Applicable prerequisites/gates remain in TASK_BREAKDOWN. |
-| TASK-011 | Public Teacher and Course discovery | TODO | TODO | No implementation evidence. Applicable prerequisites/gates remain in TASK_BREAKDOWN. |
-| TASK-016 | Whole-Course Enrollment and participation authorization | IN_PROGRESS | TODO | Reservation/read/renew/cancel/owned-roster backend CI passed (25/25); frontend CI pending. No payment activation or protected Student content APIs. See TASK-016 evidence below. |
+| TASK-010 | Teacher-owned Course management | IN_PROGRESS | TODO | Owned-course drafts, publication, session planning and roster management are implemented. See the Teacher course evidence below. |
+| TASK-011 | Public Teacher and Course discovery | IN_PROGRESS | TODO | Anonymous published-course discovery and detail use the public categories API. Public Teacher discovery has separate scope. |
+| TASK-016 | Whole-Course Enrollment and participation authorization | IN_PROGRESS | TODO | Reservations, the owned roster, Student learning details and payment-backed access are implemented. See the checkout and enrollment evidence below. |
 | TASK-018 | CourseProgress and own learning-progress visibility | BLOCKED | DEFERRED | No implementation evidence; see Section 5. |
-| TASK-022 | Whole-Course payment and trustworthy transaction effects | BLOCKED | DEFERRED | No implementation evidence; see Section 5. |
-| TASK-023 | Admin account oversight and permitted account management | TODO | TODO | No implementation evidence. Applicable prerequisites/gates remain in TASK_BREAKDOWN. |
-| TASK-024 | Admin Course oversight | TODO | TODO | No implementation evidence. Applicable prerequisites/gates remain in TASK_BREAKDOWN. |
-| TASK-025 | Teacher owned-Course Student/progress monitoring | TODO | TODO | No implementation evidence. Applicable prerequisites/gates remain in TASK_BREAKDOWN. |
+| TASK-022 | Whole-Course payment and trustworthy transaction effects | IN_PROGRESS | DEFERRED | Per-course VietQR, Teacher confirmation and deadline reconciliation are implemented. Provider verification and full refunds have separate gates. |
+| TASK-023 | Admin account oversight and permitted account management | IN_PROGRESS | TODO | Admin can inspect and edit authorized profile fields, request a verified replacement email, and manage eligible accounts. |
+| TASK-024 | Admin Course oversight | IN_PROGRESS | TODO | Admin course oversight has paginated search and Teacher, category and status filters. |
+| TASK-025 | Teacher owned-Course Student/progress monitoring | IN_PROGRESS | TODO | The owning Teacher can inspect the enrolled roster and manage eligible payment decisions. Derived progress and grading have separate scope. |
 | TASK-026 | Admin transaction/status monitoring and refund verification | TODO | TODO | No implementation evidence. Applicable prerequisites/gates remain in TASK_BREAKDOWN. |
-| TASK-027 | Admin operational statistics | TODO | TODO | No implementation evidence. Applicable prerequisites/gates remain in TASK_BREAKDOWN. |
+| TASK-027 | Admin operational statistics | IN_PROGRESS | IN_PROGRESS | Admin Batch 3 source and hosted coverage prepared; hosted verification pending. See Batch 3 evidence below. |
 | TASK-028 | Tutoring cross-feature E2E and release verification | TODO | TODO | No implementation evidence. Applicable prerequisites/gates remain in TASK_BREAKDOWN. |
 | TASK-029 | Deployment and operational readiness | BLOCKED | DEFERRED | No implementation evidence; see Section 5. |
 | TASK-030 | Safe continuous build/test verification | TODO | TODO | No implementation evidence. Applicable prerequisites/gates remain in TASK_BREAKDOWN. |
 | TASK-031 | Reconcile downstream tracking and operational guidance | DONE | TODO | Documentation acceptance passed; see Section 8, TASK-031. |
 | TASK-032 | Teacher registration and controlled onboarding | DONE | DEFERRED | Accepted 2026-10-14: mandatory registration, review, status and resubmission criteria passed; see final acceptance matrix in Section 8. |
 | TASK-033 | Teacher teaching profile and public projection | TODO | TODO | No implementation evidence. Applicable prerequisites/gates remain in TASK_BREAKDOWN. |
-| TASK-034 | Admin category/topic management and Teacher selection | TODO | TODO | No implementation evidence. Applicable prerequisites/gates remain in TASK_BREAKDOWN. |
-| TASK-035 | Teacher management of Course Sessions | TODO | TODO | No implementation evidence. Applicable prerequisites/gates remain in TASK_BREAKDOWN. |
-| TASK-036 | Protected Student Session and content access | TODO | TODO | No implementation evidence. Applicable prerequisites/gates remain in TASK_BREAKDOWN. |
-| TASK-037 | Recurring Course schedule and individual Session adjustments | BLOCKED | DEFERRED | No implementation evidence; see Section 5. |
-| TASK-038 | Session Assignment management and authorized viewing | TODO | TODO | No implementation evidence. Applicable prerequisites/gates remain in TASK_BREAKDOWN. |
-| TASK-039 | Student Assignment Submission | TODO | TODO | No implementation evidence. Applicable prerequisites/gates remain in TASK_BREAKDOWN. |
-| TASK-040 | Owned-Course Submission inspection and Student result visibility | TODO | TODO | No implementation evidence. Applicable prerequisites/gates remain in TASK_BREAKDOWN. |
-| TASK-041 | Private Teacher PaymentReceivingInformation | BLOCKED | DEFERRED | No implementation evidence; see Section 5. |
-| TASK-042 | Manual Course Meet configuration and protected access | TODO | TODO | No implementation evidence. Applicable prerequisites/gates remain in TASK_BREAKDOWN. |
-| TASK-043 | Calendar schedule/reminder capability | BLOCKED | DEFERRED | No implementation evidence; see Section 5. |
+| TASK-034 | Admin category/topic management and Teacher selection | IN_PROGRESS | TODO | Admin category search, create, edit, activation and guarded deletion are implemented. Used categories can be deactivated. Teachers can select active categories. |
+| TASK-035 | Teacher management of Course Sessions | IN_PROGRESS | TODO | Teachers can view and manage owned-course sessions. See the session management evidence below. |
+| TASK-036 | Protected Student Session and content access | IN_PROGRESS | TODO | Eligible Students can access their schedule, enrolled-course details and protected Meet destination. |
+| TASK-037 | Recurring Course schedule and individual Session adjustments | IN_PROGRESS | DEFERRED | Weekly rules generate scheduled sessions. Rescheduling and cancellation preserve the session identity. |
+| TASK-038 | Teacher assignment management and authorized viewing | IN_PROGRESS | IN_PROGRESS | Verified on TEST V17 with the owning Teacher, private PDF/DOCX storage and an eligible Student. See Batch 6.1 evidence below. |
+| TASK-039 | Student Assignment Submission | IN_PROGRESS | IN_PROGRESS | Verified on TEST V17 with Drive-link drafts, a final timestamped receipt, identical retries, overdue writes and legacy text reads. See Batch 6.2 evidence below. |
+| TASK-040 | Owned-Course Submission inspection and Student result visibility | IN_PROGRESS | TODO | Batch 6.3 grading API and Teacher/Student screens passed isolated V17 acceptance. Awaiting visual approval. |
+| TASK-041 | Private Teacher PaymentReceivingInformation | IN_PROGRESS | DEFERRED | Teacher receiving-account submission, Admin review and rejected-application withdrawal retain payment references. V16 records withdrawal. |
+| TASK-042 | Manual Course Meet configuration and protected access | IN_PROGRESS | TODO | The owning Teacher sets the course Meet URL. Spring checks participation before returning the protected destination. |
+| TASK-043 | Calendar schedule/reminder capability | IN_PROGRESS | Batch 3 | Personal Teacher and Student Calendar synchronization uses per-event mappings and 15-minute popup overrides. See Batch 5 verification. |
 | TASK-044 | ParticipantFeedback and rating | BLOCKED | DEFERRED | No implementation evidence; see Section 5. |
 | TASK-045 | Continuous cross-feature authorization and trust verification | TODO | TODO | No implementation evidence. Applicable prerequisites/gates remain in TASK_BREAKDOWN. |
-| TASK-046 | Teacher certificate persistence and management | IN_PROGRESS | TODO | Documentation and V2 preparation only; deployment/application implementation not performed. See Section 8, TASK-046. |
+| TASK-046 | Teacher certificate persistence and management | IN_PROGRESS | TODO | The historical Teacher certificate evidence below records V2 schema verification. Full certificate management has separate acceptance. |
 
 TASK-031 is complete for downstream tracking and README operational guidance. Its planning readiness remains TODO as recorded in TASK_BREAKDOWN; completion does not count as business implementation.
 
@@ -107,16 +105,16 @@ Compatible existing feature IDs retain their current meaning below. Their scope 
 | FEAT-003 | Authentication/authorization foundation | IN_PROGRESS | TASK-006 |
 | FEAT-004 | Student registration, shared sessions and password security | IN_PROGRESS | TASK-007, TASK-008 |
 | FEAT-005 | Current account and own personal profile | IN_PROGRESS | TASK-009 |
-| FEAT-006 | Public Teacher/Course discovery | TODO | TASK-011 |
-| FEAT-007 | Teacher-owned Course management | TODO | TASK-010 |
-| FEAT-011 | Whole-Course Enrollment and participation access | IN_PROGRESS | TASK-016; backend CI passed; frontend and payment-backed access remain incomplete |
+| FEAT-006 | Public Teacher/Course discovery | IN_PROGRESS | TASK-011 |
+| FEAT-007 | Teacher-owned Course management | IN_PROGRESS | TASK-010 |
+| FEAT-011 | Whole-Course Enrollment and participation access | IN_PROGRESS | TASK-016 |
 | FEAT-013 | CourseProgress | BLOCKED | TASK-018 |
-| FEAT-016 | Course payment and trustworthy effects | BLOCKED | TASK-022 |
-| FEAT-017 | Limited Admin account oversight | TODO | TASK-023 |
-| FEAT-018 | Admin Course oversight | TODO | TASK-024 |
-| FEAT-019 | Teacher owned-Course monitoring | TODO | TASK-025 |
+| FEAT-016 | Course payment and trustworthy effects | IN_PROGRESS | TASK-022 |
+| FEAT-017 | Limited Admin account oversight | IN_PROGRESS | TASK-023 |
+| FEAT-018 | Admin Course oversight | IN_PROGRESS | TASK-024 |
+| FEAT-019 | Teacher owned-Course monitoring | IN_PROGRESS | TASK-025 |
 | FEAT-020 | Admin transaction/status monitoring and refund verification | TODO | TASK-026 |
-| FEAT-021 | Admin operational statistics | TODO | TASK-027 |
+| FEAT-021 | Admin operational statistics | IN_PROGRESS | TASK-027 |
 | FEAT-022 | Tutoring release verification, operations and safe CI | TODO | TASK-028, TASK-029, TASK-030 |
 | FEAT-023 | Teacher certificate management | IN_PROGRESS | TASK-046 |
 
@@ -150,22 +148,22 @@ The table distinguishes implemented responsibilities from remaining gated work. 
 |---|---|---|
 | Authentication/account security | Student and bounded Teacher registration plus shared email verification/resend are implemented; logged-in password change and bounded OTP forgot/reset passed isolated live acceptance. TASK-007 supplies verified login/refresh/logout HTTP endpoints, CSRF bootstrap and configured cookie/CORS controls over its atomic issuance/refresh core. TASK-006 validates bearer JWTs, resolves current User role/locked state and preserves default deny; Database-backed Teacher eligibility and bounded Admin onboarding review are implemented; business-route ownership integration remains with each feature. Bounded current-account viewing and verified/unlocked Teacher own-onboarding status are implemented; broader onboarding remains gated. | TASK-006, TASK-007, TASK-008, TASK-032 |
 | User/Teacher profiles | Minimal current-account identity viewing and atomic TeacherProfile creation on Admin approval are implemented; bounded Student own-profile editing is implemented; Teacher own-profile editing and public Teacher projection remain gated. | TASK-009, TASK-033 |
-| Public discovery | Teacher/Course search/filter and public Course detail are not implemented; protected participation data must remain separate. | TASK-011 |
-| Teacher certificates | V2 prepared only; own management, Admin review and VERIFIED-only public projection are unimplemented. | TASK-046 |
-| Courses | Teacher-owned Course creation/management/publication is not implemented; owner derives from backend identity and five-state lifecycle is approved but detailed operation contracts remain gated. | TASK-010 |
-| Categories/topics | Admin management and Teacher selection are not implemented. | TASK-034 |
-| Enrollment | Backend reservation/list/detail/renew/cancel/owned-roster passed CI (25/25 at 1ddb8e0). My Enrollments frontend is implemented awaiting CI; real Course registration entry and payment-backed protected access remain pending. | TASK-016 |
-| Sessions/scheduling | Course Sessions, protected reads and recurring/individual scheduling are not implemented; scheduling decisions block TASK-037. | TASK-035, TASK-036, TASK-037 |
-| Assignments | Owned-Session management and authorized Student viewing are not implemented. | TASK-038 |
-| Submissions/results | Authenticated Student authorship, Teacher inspection and own-result visibility are not implemented; one current Submission and owning-Teacher grading on it are approved; detailed validation/contracts remain gated. | TASK-039, TASK-040 |
+| Public discovery | Anonymous published-course discovery and detail use the public categories API. Public Teacher discovery has separate scope. | TASK-011 |
+| Teacher certificates | The historical Teacher certificate evidence below records V2 schema verification. Full certificate management has separate acceptance. | TASK-046 |
+| Courses | Owned-course drafts, publication, session planning and roster management are implemented. See the Teacher course evidence below. | TASK-010 |
+| Categories/topics | Admin category search, create, edit, activation and guarded deletion are implemented. Used categories can be deactivated. Teachers can select active categories. | TASK-034 |
+| Enrollment | Reservations, the owned roster, Student learning details and payment-backed access are implemented. See the checkout and enrollment evidence below. | TASK-016 |
+| Sessions/scheduling | Teachers can view and manage owned-course sessions. See the session management evidence below. Weekly rules generate scheduled sessions. Rescheduling and cancellation preserve the session identity. | TASK-035, TASK-036, TASK-037 |
+| Assignments | The owning Teacher manages drafts and eligible Students read published assignments. Persistence and private documents were verified on TEST V17. | TASK-038 |
+| Submissions/results | Students manage their own Drive-link answers. The owning Teacher grades final work and can revise the result. Paid, ACTIVE Students can read their own result. Batch 6.3 is locally verified on V17. | TASK-039, TASK-040 |
 | CourseProgress | No implementation; derived representation is approved; calculation/projection remain unresolved. | TASK-018 |
-| PaymentReceivingInformation | No implementation; historical bank accounts/one ACTIVE are approved; provider verification and concrete contracts remain gated. | TASK-041 |
-| Course payments/transactions | No implementation of dynamic VietQR, automatic confirmation, audited Teacher manual confirmation, reconciliation or full refund. Approved manual confirmation is Teacher attestation, not independent bank evidence; provider, audit/oversight and lifecycle contracts remain dependencies. Admin role alone grants no confirmation authority. | TASK-022 |
-| Google Meet | No implementation. Approved direction is one manually configured protected Course URL shared by all its Sessions; Student access requires authorized participation. No Meet API, OAuth or automatic creation. | TASK-042 |
-| Google Calendar | No implementation; organizational Google Calendar synchronization is approved, with configured-calendar/identifier and delivery contracts still blocked. | TASK-043 |
+| PaymentReceivingInformation | Teacher receiving-account submission, Admin review and rejected-application withdrawal retain payment references. V16 records withdrawal. | TASK-041 |
+| Course payments/transactions | Per-course VietQR, Teacher confirmation and deadline reconciliation are implemented. Provider verification and full refunds have separate gates. | TASK-022 |
+| Google Meet | The owning Teacher sets the course Meet URL. Spring checks participation before returning the protected destination. | TASK-042 |
+| Google Calendar | Personal Teacher and Student Calendar synchronization uses per-event mappings and 15-minute popup overrides. See Batch 5 verification. | TASK-043 |
 | ParticipantFeedback | No implementation; one COMPLETED-Enrollment rating 1..5 is approved; exact DTO/visibility/edit/moderation remains gated. | TASK-044 |
-| Admin / Teacher monitoring | Account/Course oversight, category and Enrollment monitoring, transaction monitoring, operational counts and owned-Course progress monitoring are not implemented. Teacher tuition is not platform/Admin revenue. | TASK-016, TASK-023, TASK-024, TASK-025, TASK-026, TASK-027, TASK-034 |
-| Cross-feature security | No tutoring authorization verification: wrong-Teacher ownership, participation denial, cross-Student privacy, protected Meet, private receiving information and payment trust cases remain future work. | TASK-045 |
+| Admin / Teacher monitoring | Admin can inspect and edit authorized profile fields, request a verified replacement email, and manage eligible accounts. Admin course oversight has paginated search and Teacher, category and status filters. The Teacher roster and Admin operational counts are available. | TASK-016, TASK-023, TASK-024, TASK-025, TASK-026, TASK-027, TASK-034 |
+| Cross-feature security | Role, ownership, paid enrollment and private document access have HTTP and browser regression coverage. See the evidence for each feature. | TASK-045 |
 | Tutoring E2E | Foundation tests do not prove integrated tutoring journeys. Playwright browser checks remain separate from Spring Boot/JUnit/backend integration tests. | TASK-028 |
 | Deployment / CI | Production hosting is unresolved; no deployment or CI implementation. Safe build/test CI is separate from later release automation. Development Supabase connectivity is not deployment. | TASK-029, TASK-030 |
 
@@ -1327,13 +1325,27 @@ staging remains empty. Teacher profile work is the remaining TASK-009 scope.
 
 ### TASK-022B.3 — Teacher and Admin receiving accounts
 
+**Batch 3 follow-up — IN_PROGRESS (local visual review).** The updated source returns the Admin's rejection reason to the owning Teacher. Corrections create a new pending submission. Withdrawal retains the original decision and private QR in Admin history and leaves payment references intact. Only the owner's current rejected, inactive application can be withdrawn. V16 adds the nullable withdrawal timestamp. Its SQL passed offline Flyway parsing. At the Batch 3 review, the migration and PostgreSQL persistence suite had not been executed.
+
+Local verification passed 42 isolated backend tests and 34 Chrome fixture cases across 1440×900 and 390×844. The frontend typecheck and targeted lint passed. TEST was on V15 at that review. The later V17 cutover applied V16. A live receiving-account withdrawal was outside the assignment integration checks.
+
 - IN_PROGRESS: The approved Teacher dashboard links to `/teacher/payment-accounts` for private submission, selected account and paginated history. The bank selector is projected from the bundled transfer-supported directory and checked against it in CI.
 - Verified Admin dashboard navigation opens `/admin/dashboard?section=receiving`. Queue links add the account ID for private detail, QR viewing and explicit approval or rejection. The UI reloads the server decision after a mutation or conflict.
-- Teacher responses expose statuses; the rejection reason is available only in authorized Admin detail. Evidence is fetched through Spring Boot using a bearer token and no-store requests. Temporary preview URLs are revoked.
+- The installed V15 runtime exposes the rejection reason in authorized Admin detail. The updated source also exposes it in the owning Teacher's current rejected application. Evidence is fetched through Spring Boot using a bearer token and no-store requests. Temporary preview URLs are revoked.
 - TASK-009 includes receiving-account unit tests and 15 browser cases on desktop and mobile (30 expected executions), including keyboard confirmation, pagination, owned private QR cleanup and authenticated wrong-role denial. Frontend implementation awaits independent static review and GitHub Actions acceptance.
 
 
 ## TASK-022C - Per-Course Payment requests (IN_PROGRESS)
+
+2026-11-26 Sydney TEST acceptance follow-up. Student payment and QR reads now
+derive effective expiry without persisting it. The authorized renewal and
+creation paths retain the persisted transition. Checkout shares the public
+enrollment-availability rules and reads the latest payment in one query.
+Focused verification passed 23 backend HTTP tests, 33 frontend unit tests and
+58 Playwright cases across desktop and mobile. On the existing isolated fixture
+with a repeatable database delay, checkout fell from 9 to 6 SQL statements and
+payment detail from 5 to 3. The Sydney preview loaded four closed courses
+without enrollment links. No schema changes were required.
 
 Backend implementation prepared; independent review and GitHub Actions acceptance pending.
 Student-owned creation/retrieval, immutable monetary and receiving-account snapshots,
@@ -1345,6 +1357,14 @@ UI, bank reconciliation or Calendar integration is implemented by this task.
 No local tests/builds or live services were used. No CI success is claimed.
 
 ## TASK-022D - Teacher manual reconciliation (IN_PROGRESS)
+
+2026-11-26 isolated write acceptance. A newer payment with an elapsed deadline
+no longer blocks late reconciliation. A successful late decision persists
+expired pending obligations in the same transaction as confirmation. An
+unexpired newer payment still blocks allocation. All 53 payment and
+reconciliation persistence tests passed in disposable loopback databases.
+The V17 application check raced two identical Teacher attestations with a
+Student payment read and verified one allocated bank reference.
 
 Backend implementation prepared, pending independent static review and CI. Teacher-owned
 queue/detail and append-only audit history, explicit on-time/late reconciliation, atomic
@@ -1362,3 +1382,744 @@ The owner can publish a prepared draft through the Teacher course detail form. T
 ## Detailed public course outline — IN_PROGRESS
 
 V11 prepared only. Owner draft GET/PUT outline, ordered stages and topics, and published detail presentation prepared. Course cover upload is IN_PROGRESS. The owning Teacher can upload or replace an image on a saved draft. Published courses serve the cover through Spring Boot. Configure a private course-covers bucket (5 MiB, image/png, no client policies) before deployment; live Storage acceptance remains pending. Isolated persistence and end-to-end acceptance pending; do not deploy the V11-dependent backend against V10.
+
+## Stage C1 / TASK-036 — Student Calendar projection — IN_PROGRESS
+
+Approved Stage C1 implements the read-only Student Calendar API and replaces the
+Student overview's synthetic calendar with authenticated session data. Access requires
+an unlocked STUDENT, own ACTIVE Enrollment, CONFIRMED Payment and PUBLISHED Course.
+No Meet/content exposure, OAuth, Google synchronization, migrations or payment changes.
+Teacher Calendar is preserved. See [STAGE_C1_STUDENT_CALENDAR.md](STAGE_C1_STUDENT_CALENDAR.md)
+for implementation paths, precise contracts, hosted tests/screenshots and C2–C5 limits.
+
+Implementation and static review only; no local tests/builds/servers and no hosted
+Stage C1 run yet. HTTP and disposable persistence tests, 24 browser executions and four
+fixture screenshots are registered in TASK-009. No completion or CI success is claimed.
+
+
+## Stage C2 / TASK-042 — Protected Meet access — IN_PROGRESS
+
+Prepared on Stage C1 baseline c06d88de94e7d79ab872225903620af6e7bfb3d4
+(reported hosted acceptance and screenshot review passed by the user).
+Student session-specific Join and owning approved Teacher room readback reuse the
+existing course Meet URL. Calendar/public projections remain URL-free. No new
+meeting, OAuth, Calendar synchronization, schema or payment changes.
+See [STAGE_C2_MEETING_ACCESS.md](STAGE_C2_MEETING_ACCESS.md) for contracts, coverage,
+limitations and the exact implementation inventory. Static review only; Stage C2
+has not run in hosted CI. No local tests/builds/servers were run.
+
+## Stage C3 / TASK-043 — personal Google OAuth connection — IN_PROGRESS
+
+Implementation prepared on `codex/calendar-google-integration` baseline `b9b0b1846b710f7e1fcead11a8c99359b8e6b8c7`; baseline hosted TASK-009 run 43713192854 succeeded. New C3 code is uncommitted and has **not** been compiled or executed. No runtime success or completion is claimed.
+
+Includes backend OAuth/CSRF/identity/encryption/owner persistence, V12 file-only migration, Student/Teacher connection UI and single-use callback session restoration. HTTP, provider, crypto, service and disposable PostgreSQL tests are registered. Six fixture screenshots and desktop/mobile acceptance are prepared alongside all prior artifacts. Exact contracts, limits and file inventory: [STAGE_C3_GOOGLE_OAUTH.md](STAGE_C3_GOOGLE_OAUTH.md).
+
+Pending: static code review, approved commit, hosted CI on exact commit, later controlled real-provider configuration/consent verification. No production changes, OAuth resources, real credentials, C4 sync or Meet creation.
+
+## Stage C4 personal calendar synchronization
+
+**IN_PROGRESS.** Implementation and synthetic acceptance are prepared. Hosted CI and real-provider verification are pending. See [implementation and operations](STAGE_C4_CALENDAR_SYNC.md).
+
+## Student dashboard UI cleanup — IN_PROGRESS
+
+Student Google connection is an always-visible card; Overview retains upcoming
+sessions while the full calendar lives at /student/dashboard/schedule. Student
+profile and logout remain in the sidebar; other role shells are unchanged.
+Frontend regression fixtures/navigation and screenshot coverage are updated.
+Static diff checks only; hosted TASK-009 validation and visual review are pending.
+
+
+## Student Google connection UI removal — IN_PROGRESS
+
+Supersedes the Student connection-card requirement above. Only Teachers have
+Google account connection controls. Student Overview, /student/dashboard/schedule,
+and /account expose no connection, reconnection, disconnection, status refresh or
+sync retry controls, including for Students with existing stored connections.
+Website schedules, upcoming sessions, enrollment and protected Meet access remain.
+Backend OAuth infrastructure, migrations and credentials are retained unchanged;
+this UI change does not revoke connections or change backend role permissions.
+
+Teacher-managed course invitations and 15-minute reminders are NOT implemented
+by this change and require a separate approved batch. Existing personal-calendar
+sync is not evidence of invitation delivery. Teacher OAuth/security browser tests
+remain, with new Student absence coverage. Google screenshots now cover Teacher
+disconnected, OAuth return and connected states (six PNGs); sync screenshots cover
+Teacher synced/pending/failed states (six PNGs). Other screenshot groups remain.
+Static review only; hosted TASK-009 and desktop/mobile verification pending.
+
+
+## Public About/Contact and four demo courses — IN_PROGRESS
+
+**Public UI Batch 1 (local visual review, 2026-11-20).** About and Contact now
+identify the current navigation link, and the Contact consultation link focuses
+the message form. Login provides keyboard-accessible password and Remember Me
+controls. Explicit logout for all roles opens the branded `/login` page and
+clears the browser session. All 26 focused Chrome checks passed at 1440×900 and
+390×844 with intercepted authentication and Contact delivery. A Teacher session
+expiring in Course Management returns there after sign-in. Visual approval is pending.
+
+Public-page visual follow-up: About now has editorial introduction/illustrations,
+four value cards, benefits and informational Teacher content. Teacher registration
+CTA is omitted on About only, including its shared footer. Contact has a two-column
+form, optional verified details/map configuration and a consultation anchor to the
+same form. Backend submission/security and demo fixtures are unchanged.
+Owner-supplied public contact details are configured with clickable phone/email
+and a Google Maps address/link fallback; embedding and SMTP delivery are not enabled.
+Updated desktop/mobile assertions retain the four public-page screenshots; hosted validation
+is pending. No build, application test or external operation was run locally.
+
+Public /about and /contact pages, shared navigation, CSRF-protected default-off
+SMTP contact submission and hosted regression coverage are prepared. Four synthetic
+draft courses with five sessions each are defined for disposable CI only, using
+existing Teacher ownership and Course services. No fake Meet links or payments,
+schema migrations, real emails or TEST records are introduced. Publication and
+real contact delivery remain separately configured/authorized operations.
+See [contracts, exact schedule and deployment gates](PUBLIC_PAGES_DEMO_COURSES.md).
+Demo definitions now include distinct learning outcomes, entry prerequisites and
+twenty session objectives mapped to existing outline and Session fields. The shared
+Student/public detail exposes “Lộ trình khóa học” with API-derived planned durations;
+hosted Student-shell roadmap assertions and desktop/mobile screenshots are prepared.
+Static review only; TASK-009 has not been dispatched for these changes.
+
+## Calendar Batch 5 demo readiness — IN_PROGRESS
+
+Readiness audit recorded in [the Batch 5 and Meet checklist](GOOGLE_BATCH5_DEMO_READINESS.md).
+TASK-009 run 44288298805 passed all mandatory jobs for source commit
+3c44323a62a7681a337c12759c9f50892552bcba; Windows packaging was skipped.
+This supersedes earlier pending-hosted-verification notes for that source snapshot,
+but does not establish real TEST deployment or provider delivery. The inspected local
+manifest is an older OAuth-only package. V13–V15, recovery capability, recipient
+isolation, launcher support and live delivery approvals remain outstanding.
+No database or external-provider operations were performed during this audit.
+
+### Batch 5 personal Calendar popup reminders — IN_PROGRESS
+
+Teacher Overview and Student **Lịch học** expose the existing per-account OAuth flow. Published, scheduled sessions synchronize for the owning Teacher and for Students with an ACTIVE enrollment and CONFIRMED payment. Vietnam courses keep their configured `Asia/Ho_Chi_Minh` timezone. The event worker sets one 15-minute popup and updates existing upcoming mappings by event ID. A protected application link opens the class schedule. [Personal synchronization and reminder behavior](STAGE_C4_CALENDAR_SYNC.md)
+
+Local verification passed 84 focused backend tests and 58 browser cases at 1440×900 and 390×844 using isolated provider responses. Typecheck, targeted ESLint and whitespace checks passed. The PostgreSQL upgrade fixture requires migration setup and remains unexecuted. Live Google consent, event readback and device notification delivery remain unverified.
+
+## Teacher-managed Calendar invitations — IN_PROGRESS
+
+The protected course invitation action and session status API are prepared behind
+a default-off feature flag. Teacher ownership, paid attendee projection, private
+events and retry readback have mocked and disposable-database coverage prepared
+for hosted CI. See [implementation and limits](TEACHER_CALENDAR_INVITATIONS.md).
+Lifecycle reconciliation, reminders and Teacher management UI remain pending.
+
+## Teacher invitation lifecycle — IN_PROGRESS
+
+Batch 2 adds V14 durable course opt-ins, automatic attendee and session reconciliation,
+conditional cancellation and cleanup before credential revocation. Mocked provider and
+disposable PostgreSQL regressions are prepared for TASK-009. Hosted verification is pending.
+See [invitation lifecycle](TEACHER_CALENDAR_INVITATIONS.md#batch-2-lifecycle).
+
+### Teacher Calendar Batch 3: scheduled Student email reminders (IN_PROGRESS)
+
+V15 adds `student_session_reminders` and the read-only `student_reminder_targets` projection.
+Delivery requires explicit `APP_SESSION_REMINDERS_ENABLED=true`, the existing SMTP sender
+and `SMTP_FROM`, and a trusted `APP_SESSION_REMINDER_SITE_ORIGIN` (HTTPS, or HTTP loopback
+for development). The worker is absent by default. Google credentials and invitation
+opt-ins are independent of reminder eligibility.
+
+With a default 15-second delay between passes, the worker reconciles published, scheduled
+sessions in the next day. Each pass can recover 250 stale claims, cancel 250 invalid
+jobs and schedule 250 eligible reminders, prioritizing the earliest upcoming sessions.
+Each job belongs to one Student, session, start instant and schedule-history version.
+It becomes due 15 minutes before the start. A five-minute grace window accommodates
+late eligibility and worker delays. Superseded jobs and jobs with less than ten minutes
+remaining are cancelled. A previously cancelled unsent job can regain eligibility.
+The worker checks current payment, enrollment, Student login eligibility and session
+state again after claiming the job. Each plain-text email uses the course timezone
+and links to the authenticated Student schedule.
+
+Up to 50 due jobs per pass are claimed individually with PostgreSQL row locks and
+SKIP LOCKED. The claim commits before SMTP submission. Only a definite authentication
+rejection retries (30s then 60s, three attempts total). SENT means SMTP accepted the
+message, not verified mailbox delivery. An uncertain send or a claim left SENDING
+for five minutes becomes UNKNOWN and receives no automatic retry. A crash before
+submission can therefore cost one reminder. Eligibility or timing can change after
+the final database check and an email already submitted cannot be recalled.
+Attempts, last attempt, current outcome and completion time are recorded per job.
+
+TASK-009 payment-persistence exercises the worker against disposable PostgreSQL with a
+mock JavaMailSender. Hosted validation of this batch is pending.
+
+### Teacher Calendar Batch 4: course invitation management (IN_PROGRESS)
+
+The Teacher course detail includes a Google Calendar section with account controls,
+eligible Student and upcoming session counts, course synchronization totals,
+per-session mapping status where available, and the configured reminder flag.
+GET /api/v1/integrations/google-calendar/courses/{course}/overview is read-only
+and restricted to the approved, unlocked owning Teacher. The existing invitation
+GET and CSRF-protected POST supply queue progress and synchronization requests.
+HTTP 202 indicates queued work. Neither queue state nor reminder configuration
+measures email delivery. TASK-009 desktop/mobile verification is pending.
+
+### Teacher course roster — implementation awaiting hosted CI
+
+- IN_PROGRESS: the Học viên course section now reads the existing owning-Teacher
+  `GET /api/v1/teacher/courses/{courseId}/enrollments` endpoint with bounded paging.
+- Rows expose display name, enrollment status, payment status and current
+  `attendanceEligible`. Payment status is CONFIRMED if any confirmed attempt exists;
+  otherwise it is the latest payment attempt by ID, or null when absent.
+- Eligibility requires an unlocked STUDENT, ACTIVE enrollment, CONFIRMED payment
+  and PUBLISHED course. This is a point-in-time course eligibility summary, not a
+  grant of access; session Join continues to reauthorize and reject cancelled sessions.
+- No emails, banking information or Meet URLs are added. Existing Teacher approval,
+  ownership, no-store, pagination and status-filter rules remain unchanged.
+- Prepared HTTP authorization, disposable PostgreSQL eligibility and desktop/mobile
+  Playwright paging/retry coverage. TASK-009 dashboard/calendar count increases from
+  66 to 68. No local tests/builds executed; hosted CI required before completion.
+- Read-only roster: no enrollment edits, payment confirmation or roster exports.
+
+### Admin Batch 1 — complete CRUD and approvals (IN_PROGRESS)
+
+Implementation prepared on `codex/calendar-google-integration`; hosted validation
+and screenshot review are pending. No local builds/tests or database operations.
+
+- Admin user directory: deterministic ID pagination, literal name/email search,
+  role/locked filters, safe detail DTO, name-only editing, confirmed lock/unlock.
+- Admin creation reuses registration services: STUDENT or PENDING TEACHER only,
+  supplied masked password, no default/generated password or ADMIN creation.
+  Existing Student login and Teacher verification/approval rules remain intact.
+- Hard delete rejects self/ADMIN targets and all business references. Ordered user
+  locks serialize mutations. PostgreSQL FK metadata includes CASCADE references;
+  pending Calendar outbox user/connection references also block deletion. Only
+  refresh, verification and password-reset credentials are disposable. No migration.
+- After-commit account audit logs contain actor/target IDs and action only; these
+  are not a durable database audit ledger. Teacher/bank decision history is retained.
+- Teacher review loads pending automatically; status tabs, applicant search,
+  detail and transactional approval/rejection reuse the existing profile workflow.
+- Bank review loads pending automatically, adds approved/rejected history, and
+  returns masked bank numbers. Existing private evidence and decision workflow
+  remain; platform review does not constitute bank ownership verification.
+- Admin CSRF cookie/header protects CRUD and both approval mutations. Existing
+  frontend and live fixture callers are updated; backend authority is unchanged.
+- TASK-009 adds Admin service/HTTP/registration and disposable PostgreSQL coverage,
+  six desktop/mobile management executions and six PNGs in
+  `admin-management-review-screenshots`. Existing acceptance groups remain.
+
+Known limits: conservative deletion blocks any retained Teacher application or
+profile and pending Calendar outbox work; no history erasure, role editing, email
+editing, bulk actions or total-count API. Page counts are not global totals.
+Course oversight/statistics remain separate scope. Static review completed; hosted
+TASK-009 acceptance and screenshot verification remain pending.
+
+Admin Batch 1 implementation/review file inventory:
+
+- `.github/workflows/task009-acceptance.yml`
+- `backend/src/main/java/com/englishlearning/features/auth/controller/VerificationExceptionHandler.java`
+- `backend/src/main/java/com/englishlearning/features/auth/security/BrowserSecurityFilters.java`
+- `backend/src/main/java/com/englishlearning/features/auth/service/RegistrationService.java`
+- `backend/src/main/java/com/englishlearning/features/auth/service/VerificationFailure.java`
+- `backend/src/main/java/com/englishlearning/features/paymentaccount/controller/ReceivingAccountReviewController.java`
+- `backend/src/main/java/com/englishlearning/features/paymentaccount/repository/ReceivingAccountRepository.java`
+- `backend/src/main/java/com/englishlearning/features/paymentaccount/service/ReceivingAccountReviewService.java`
+- `backend/src/main/java/com/englishlearning/features/paymentaccount/service/ReceivingAccountService.java`
+- `backend/src/main/java/com/englishlearning/features/teacher/controller/TeacherApplicationReviewController.java`
+- `backend/src/main/java/com/englishlearning/features/teacher/repository/TeacherApplicationRepository.java`
+- `backend/src/main/java/com/englishlearning/features/teacher/service/TeacherApplicationReviewService.java`
+- `backend/src/test/java/com/englishlearning/EnglishLearningApplicationTests.java`
+- `backend/src/test/java/com/englishlearning/common/api/ApiBoundaryTests.java`
+- `backend/src/test/java/com/englishlearning/features/auth/security/AuthenticationHttpTestSupport.java`
+- `backend/src/test/java/com/englishlearning/features/auth/security/ReceivingAccountReviewHttpTests.java`
+- `backend/src/test/java/com/englishlearning/features/auth/security/SecurityBoundaryTests.java`
+- `backend/src/test/java/com/englishlearning/features/auth/security/StudentRegistrationHttpTests.java`
+- `backend/src/test/java/com/englishlearning/features/auth/security/TeacherReviewHttpTests.java`
+- `backend/src/test/java/com/englishlearning/features/auth/service/StudentRegistrationServiceTests.java`
+- `backend/src/test/java/com/englishlearning/features/enrollment/EnrollmentPersistenceTests.java`
+- `backend/src/test/java/com/englishlearning/features/paymentaccount/ReceivingAccountPersistenceTests.java`
+- `backend/src/test/java/com/englishlearning/features/teacher/service/TeacherApplicationQueueTests.java`
+- `ci/task009/backend_tests.py`
+- `docs/API_DESIGN.md`
+- `docs/FEATURE_STATUS.md`
+- `frontend/src/features/admin/admin-dashboard.tsx`
+- `frontend/src/features/receiving/admin-reviews.tsx`
+- `frontend/src/features/receiving/receiving.ts`
+- `frontend/src/features/teacher/admin-applications.tsx`
+- `frontend/tests/e2e/admin-dashboard.spec.ts`
+- `frontend/tests/e2e/receiving-accounts.spec.ts`
+- `frontend/tests/e2e/student-admin.spec.ts`
+- `frontend/tests/live/calendar.spec.ts`
+- `frontend/tests/live/course-publication.spec.ts`
+- `frontend/tests/live/profile.spec.ts`
+- `backend/src/main/java/com/englishlearning/features/auth/controller/AdminCsrfController.java`
+- `backend/src/main/java/com/englishlearning/features/auth/controller/AdminRegistrationController.java`
+- `backend/src/main/java/com/englishlearning/features/auth/security/AdminManagementSecurity.java`
+- `backend/src/main/java/com/englishlearning/features/user/controller/AdminUserController.java`
+- `backend/src/main/java/com/englishlearning/features/user/dto/AdminUserDto.java`
+- `backend/src/main/java/com/englishlearning/features/user/repository/AdminUserRepository.java`
+- `backend/src/main/java/com/englishlearning/features/user/service/AdminUserService.java`
+- `backend/src/test/java/com/englishlearning/features/auth/security/AdminUserHttpTests.java`
+- `backend/src/test/java/com/englishlearning/features/user/AdminUserServiceTests.java`
+- `frontend/src/features/admin/admin-api.ts`
+- `frontend/src/features/admin/admin-users.module.css`
+- `frontend/src/features/admin/admin-users.tsx`
+- `frontend/src/features/admin/create-user.tsx`
+- `frontend/tests/e2e/admin-management.spec.ts`
+
+
+### Admin Batch 2 — read-only course oversight (IN_PROGRESS)
+
+Prepared at user request on baseline faa630b3dd10644a8f26e832649678574f2151a2.
+New AdminCourseController/Service/Dto reuse CourseRepository, current-account lookup,
+Admin security chain and existing course error handling. List/detail expose only safe
+course metadata, Teacher name/ID, category, base tuition, enrollment aggregates and
+scheduled-session date range. ID-ordered pagination and literal title search support
+Teacher ID/category ID/status filters. No course mutations or migrations.
+AdminCourses replaces the dashboard courses placeholder, using existing Admin table,
+mobile card and detail styles. Named Teacher/category selectors reuse options from course pages already loaded and
+retain IDs in requests. The UI labels this coverage; searchable global pickers are not included. Counts do not imply attendance eligibility.
+TASK-009 registers AdminCourseHttpTests, extends disposable CoursePersistenceTests,
+and adds two browser executions plus four directory/detail desktop/mobile screenshots
+in admin-course-review-screenshots. Existing groups and screenshots remain unchanged.
+Only static diff checks performed; hosted acceptance and visual review pending.
+No suspension/moderation workflow exists in the inspected course API; no new states
+or Admin delivery authority were introduced. Aggregate transaction statistics remain
+outside this batch. Static review complete; hosted CI and screenshots remain pending. No local build/test or database operation.
+
+
+## Admin Batch 3 — dashboard and analytics (IN_PROGRESS)
+
+Approved scope: read-only aggregate operational monitoring; no payment confirmation,
+course mutations, platform revenue or new migration. Baseline: fda366bd0dcee54ce8a25886cf7025f9c4ccee84.
+
+- `AdminAnalyticsController`, `AdminAnalyticsService`, `AdminAnalyticsDto` and existing
+  `AdminUserRepository` provide `/api/v1/admin/analytics/overview?range=30`.
+- Existing Admin security chain and fresh account checks require verified, unlocked
+  ADMIN. Only GET is allowed. Explicit safe DTO, no-store, no identities of Students,
+  bank details, Meet URLs or OAuth credentials.
+- All-time inventory: current persisted users (including locked), Students, Teachers,
+  distinct Teacher accounts with an APPROVED application (including locked), pending
+  application rows, courses, PUBLISHED/DRAFT courses, and enrollments of every status.
+- Payment totals count payment records/attempts, not bank transaction feed rows or
+  enrollments. Supported states are PENDING/CONFIRMED/EXPIRED/CANCELLED. Confirmed
+  tuition sums exact `final_amount` in VND, gross of refunds. Pending amounts are excluded.
+- Periods: 7/30/90 local calendar days including today, midnight Asia/Ho_Chi_Minh
+  through server snapshot instant (exclusive). Missing range defaults to 30; `all`
+  has no lower bound. Registrations/enrollments/courses use created_at; currently
+  CONFIRMED payments use confirmed_at. Inventory cards are not period filtered.
+- Daily activity aggregates are bounded to 90 days; inactive days are omitted and
+  labelled. All-time daily series is omitted. Exact global totals are independent of
+  top-20 course and top-20 Teacher tuition breakdowns, with truncation indicators.
+- Existing overview/transaction sections load automatically; skeleton, error/retry,
+  empty and optional refresh states. Vietnamese labels, decimal-safe VND formatting,
+  responsive cards and accessible activity tables; no fabricated chart or growth rate.
+- Batch 2 follow-up: Vietnamese enrollment/session status labels and clearer local
+  date display. Teacher/category choices still cover only loaded course pages;
+  comprehensive option discovery and course moderation remain unimplemented.
+- Coverage prepared: AdminAnalyticsHttpTests, disposable CoursePersistenceTests empty
+  aggregates, PaymentPersistenceTests precision/history/timezone and persisted role/lock/verification checks; desktop/mobile
+  admin-analytics.spec.ts. TASK-009 registers both browser executions and strict four-PNG
+  `admin-analytics-review-screenshots`. Existing Admin/Student/Teacher groups retained.
+- Final static review complete for authorized Batch 3 commit/push. No local builds/tests,
+  database operations or real provider operations. Hosted validation and screenshots remain pending.
+
+Limitations: inventory counts reflect retained rows, not lifetime registrations after
+hard deletion. Approved Teachers are not a count of presently eligible Teachers.
+Recorded confirmed tuition is not bank reconciliation, net income or platform funds.
+All-time aggregation scans existing tables; no speculative indexes/caching were added.
+Production-scale query cost requires hosted/staging measurement before optimization.
+
+### Admin Batch 3 reference-layout follow-up (hosted validation pending)
+
+Overview reuses platform theme tokens, shell and icons: five primary KPIs, two SVG
+status donuts and a daily activity table/line chart. Existing API and money logic are
+unchanged. Course distribution uses published/draft counts plus the exact remainder
+labelled Khác (completed/cancelled/archived are not separately exposed). All-time
+labels and zero-data states are explicit. No growth comparisons are fabricated.
+Daily chart plots only returned dates; omitted days are not invented. Supplementary
+KPIs/definitions remain expandable; payment statistics remain expanded by default.
+Mobile caption fix and all four analytics screenshot captures are retained. Hosted
+checks cover totals, percentages, zero data, plotted values, filters and readability.
+
+### Teacher visual consistency — IN_PROGRESS
+Local frontend review: Overview tokens reused for course/session/calendar cards and controls; Calendar connection moved from Schedule to Overview actions. Existing session editor and OAuth handlers preserved. Browser review pending; no CI or database writes performed.
+
+### Teacher unified account settings — IN_PROGRESS
+Local UI: approved Teachers reuse the existing profile editor and password controls on one settings page; legacy profile URL redirects there. Onboarding remains for non-approved Teachers and Admin history is unchanged. Calendar connection removed from shared account workspace. Email verification uses the profile API boolean. Browser visual review pending; tests prepared but not run.
+
+### Teacher receiving accounts and Google Calendar modal — IN_PROGRESS
+Local presentation only: compact Teacher receiving-account cards and masked list values; Overview-only connection action opens an accessible modal with explicit disconnect confirmation. Existing API and approval rules preserved. Teacher API does not expose rejection reasons. Desktop/mobile fixture screenshots captured from source preview; visual approval and hosted regression checks pending. No live data mutations.
+
+### Teacher bank submission diagnosis — BLOCKED
+2026-11-19: user confirmed POST /teacher/payment-accounts HTTP 503 RECEIVING_ACCOUNT_UNAVAILABLE. Running V15 launcher clears environment and omits APP_BANKQR_STORAGEORIGIN/BUCKET/SERVICEKEY; read-only TEST Storage metadata showed only private course-covers, no dedicated bank QR bucket. Teacher 11 receiving-account count is zero. Source launcher now accepts validated optional bank QR manifest settings; not applied to runtime. One-card Teacher UI and uncertain-response status reconciliation prepared. Actual rejection reason remains unavailable in existing Teacher DTO. No real POST retries or storage mutations. Dedicated private bucket/configuration approval and user-driven submission remain required.
+
+### Admin category deletion and compact application review — IN_PROGRESS
+Local review only. Category Xóa opens an honest unavailable-action dialog with supported deactivation alternative. Hard delete BLOCKED: V15 CategoryController has no DELETE endpoint or usage-check field. Proposed minimal backend follow-up: authorized usage check plus transactional DELETE with account/category locks, referenced-course check, 409 on use/concurrent FK conflict, and existing ON DELETE RESTRICT retained; no migration needed. Requires reviewed backend implementation and compatible runtime. Teacher application layout is compact, retains automatic queue loading/search/status/pagination, and adds explicit approval/rejection confirmation. Labeled synthetic desktop/mobile screenshots captured; no real mutations, CI or builds. Live authenticated behavior not verified.
+
+### Safe Admin category deletion — IN_PROGRESS
+Local source adds DELETE /api/v1/admin/categories/{categoryId}: existing bearer-only verified/unlocked Admin boundary, transactional actor/category locks, course reference check, 204/404/409 CATEGORY_IN_USE, and restrictive FK retained. UI now confirms permanent deletion and offers deactivation on 409; duplicate clicks and uncertain responses guarded. HTTP/service/disposable PostgreSQL/browser coverage prepared, not run. Source preview screenshots use isolated synthetic responses; no real category deleted. Teacher Application Review unchanged in this task. Running prebuilt backend still lacks DELETE until separately validated runtime update.
+
+### Admin Issues #3–#4 — local directory polish (IN_PROGRESS)
+
+Batch 2 added a registered-user detail view and full-name editing to the
+directory. The Admin reads account fields and the current teaching profile
+from the individual user endpoint. The editor reloads the saved details.
+The local backend package passed 17 isolated Admin HTTP and service checks.
+The frontend typecheck passed. The local launcher verified the isolated TEST
+database through V15 and started the updated backend with migrations disabled.
+An authenticated TEST Admin opened the directory and profile at 1440×900 and
+390×844, cancelled editing without a write, and signed out to the branded
+login page (HTTP 204). Eight local Chrome fixture cases passed across the
+two sizes, covering edits, errors, authorization and directory regressions.
+Four Student calendar retry/denial checks also passed. The separate Student
+enrollment fixture still times out on both sizes while waiting for an open
+payment detail to refresh automatically after a simulated confirmation.
+
+Batch 2.1 extends the Admin profile PATCH to full name, Vietnamese mobile
+number and a replacement email address. The old address stays effective
+until its replacement is verified at `/verify-email`. The editor displays
+the pending address separately and supports resending the code. Mail
+delivery failures after commit preserve name, phone and the pending request.
+Local verification passed 69 focused backend tests and three disposable
+PostgreSQL tests, including single-use proof, a competing email claim and a
+mail delivery failure. All profile mutations used isolated fixtures. Twelve
+local Chrome cases passed across 1440×900 and 390×844 for Admin management
+and recipient verification. The frontend typecheck passed. The local TEST
+backend serves the updated API on port 8081 with automatic migrations
+disabled. Its launcher has no SMTP configuration for real mailbox delivery.
+
+- Course oversight uses the existing paginated Admin Teacher-user and category directories, loading all pages independently of course results. Removed the loaded-course-page limitation; ID-based server filters and read-only detail remain unchanged. Option failures have a separate retry state.
+- Course/user directories share scoped green-and-white toolbar, table/mobile-card and empty-state styling. User actions use consistent two-column groups; lock/unlock uses the existing confirmation dialog. Confirmed success notices expire after six seconds, can be dismissed, and clear on list navigation or a new action.
+- Prepared regression assertions for Teachers without loaded courses, category option pagination, and notification expiry. No automated suite, build or CI run.
+- Source preview at localhost:3003 captured both pages at 1440x900 and 390x844 with labeled non-persistent fixtures; no horizontal overflow. Backend read-only probes: auth CSRF 200, unauthenticated Admin directory requests 401. Authenticated live-data checks remain pending.
+- No backend changes, database writes, commits or pushes in this slice. Existing Category deletion and Teacher Application Review work preserved. User visual approval is pending.
+
+### Student Issues #5–#6 — local overview and enrollments polish (IN_PROGRESS)
+
+**Batch 4 enrolled course detail and VietQR — IN_PROGRESS, local visual review.** Course links in “Khóa học của tôi” open the existing enrollment detail URL. It displays the course outline, Teacher, authorized monthly sessions and a space for future assignments. The open payment detail refreshes pending payment and enrollment state with bounded, visibility-aware reads. The transfer panel uses the original payment amount, bank details, reference and private QR image.
+
+Read-only verification on 2026-11-21 found Student 2's ACTIVE enrollment in Course 1. On both screen sizes the Student opened the course, expanded the five-topic roadmap and saw two November sessions and three December sessions. The protected course-access endpoint returned an authorized Meet destination. Anonymous access returned HTTP 401.
+
+All 68 local enrollment and checkout browser cases passed across 1440×900 and 390×844. Fixtures verified one private image GET per reveal, one initial payment lookup, automatic confirmation and activation, and polling that stops on activation or at the original time limit. A second 12-case run covered calendar pagination, denied access, stale month requests and the enrolled-course page. Four offline VietQR tests verified the encoded beneficiary, amount, reference and PNG decoding. The frontend typecheck passed. Targeted ESLint found one existing warning on the public course-cover image.
+
+- Overview retains authenticated profile/calendar reads, now with three quick links, one upcoming-session card and one empty state. Full Schedule and protected MeetingAccess behavior are unchanged.
+- Enrollment cards retain original deadlines, Asia/Ho_Chi_Minh formatting, renewal/cancellation/payment handling. Removed technical introductory prose, added concise empty CTA, and hide pagination on a single/empty first page while preserving navigation back from later empty pages.
+- Existing public course detail supplies optional Teacher/current tuition metadata; unavailable historical public courses omit these fields. Current tuition is not a payment snapshot. Next-session timestamps are not supplied by enrollment/public-detail DTOs and remain in the authorized calendar. No invented fields or backend changes.
+- Prepared Overview quick-link and empty-enrollment pagination assertions. Local source preview captured populated/empty Overview and enrollment states on desktop/mobile with labeled non-persistent fixtures and no horizontal overflow. No real database/payment writes, builds, automated tests, CI, commits or pushes. Authenticated live-record validation remains pending user review.
+
+### Batch 6.1 — Teacher assignment management (IN_PROGRESS)
+
+The Teacher's **Bài tập** tab lists owned course assignments and supports creating, editing, deleting and publishing drafts. A Teacher may assign work to the entire course or to a scheduled session. Editing a draft whose session was cancelled requires an explicit replacement or a deliberate switch to the whole course.
+
+Local fixture verification passed 10 Spring HTTP tests and 8 browser cases at 1440×900 and 390×844. They covered ownership, eligible Student reads, denied mutations, draft replay, publication conflicts and cancelled-session editing. Frontend typecheck and targeted ESLint passed.
+
+On 2026-11-24 the isolated TEST database upgraded from V15 through V16 to V17 in one Flyway transaction on PostgreSQL 17.11. The controlled migration used the V17 SQL from `db/proposed`. All 34 application tables matched the verified public-schema backup immediately afterward. Checksums matched through V17, and PostgreSQL reported zero invalid indexes or unvalidated application constraints. With the matching backend, Teacher 11 created, edited, published and deleted tagged drafts for Course 1. The private `assignment-documents` bucket enforces a 5 MiB PDF/DOCX limit. PDF upload, DOCX replacement, removal of the old object and anonymous download denial were verified.
+
+### Batch 6.2 — Student assignment viewing and submission (IN_PROGRESS)
+
+Students with their own ACTIVE, paid enrollment can open published assignments in **Khóa học của tôi → Bài tập**. For speaking assignments the Student saves and edits a Google Drive sharing link before the deadline, confirms one final submission and can reopen its server-recorded receipt. Existing text submissions and overdue drafts remain readable. An identical final retry returns the original receipt.
+
+The initial text-answer implementation passed 17 Spring assignment HTTP tests and 14 isolated browser checks at 1440×900 and 390×844. The checks included editing a reopened draft, cancelling the confirmation, double-click protection, reopening the receipt and reading overdue work.
+
+The speaking workflow reuses the existing attachment and submission tables. Teachers can upload and replace a private PDF/DOCX on a draft or share a restricted instruction link. Authorized Students can download an attachment through Spring. Audio and video stay in the Student's Drive. Only the owning Teacher can list final submission links. Live file storage requires a private `assignment-documents` bucket and backend-only credentials.
+
+The speaking workflow passed 58 focused backend tests, three frontend link-validation tests and 28 browser checks at 1440×900 and 390×844 using isolated fixtures. Frontend typecheck and targeted ESLint passed. Browser checks included downloading the uploaded PDF, recovering from unavailable storage, reopening a saved link, receiving a final submission receipt and reading it as the owning Teacher. Live Drive sharing and TEST Storage were outside these checks.
+
+The Batch 6.2 visual refinement verified the confirmed tuition receipt, pending checkout, authorized reading of earlier text submissions, Vietnamese deadline entry and document selection. Editing an unrelated field preserves the stored deadline's full precision. The local fixture runs passed 30 assignment browser cases and 18 enrollment and checkout cases across desktop and mobile, 51 backend tests and 10 frontend unit tests. The 18 review screenshots use the requested viewport sizes. TASK-009 includes the assignment regressions for the next reviewed revision. Hosted verification is pending.
+
+On 2026-11-24 Student 2 downloaded the published DOCX through the ACTIVE, paid enrollment. The unpaid enrollment and anonymous requests were denied. A Drive-link draft could be edited, submitted once and retried with the original timestamp. The server rejected changed final answers and overdue edits and submissions. The owning Teacher read the submitted link and a separately seeded legacy text fixture. The document-link fallback worked while the bucket was absent. The fixture run removed all four tagged assignments, their submissions and private documents. All original application tables still matched the backup except `refresh_sessions` after the interactive logins. Independent second-Teacher and second-Student identities were covered by isolated tests; only Teacher 11 and Student 2 signed in for live verification.
+
+### V17 release regression remediation (2026-11-29)
+
+TASK-035 and TASK-037 retain their existing status. The Teacher course workspace
+now keeps the open session editor when the Teacher visits another dashboard page
+and resumes that course. The desktop and mobile tests confirm the unsaved title
+and content survive with zero writes. Admin review navigation now waits for the
+canonical dashboard route, inactive review panels no longer request the queue,
+and a server-reported next page remains available on an empty page.
+
+The isolated upstream-based candidate passed all 626 desktop and mobile browser
+cases, including all 45 previous failures. Maven packaged the candidate with
+610 default tests passing. A disposable V17 provisioning and grading run passed,
+as did 53 opt-in payment and reconciliation persistence tests. All 29 TASK-009
+browser count gates agree with local collection. Hosted acceptance and packaging
+are pending approval.
+
+### Batch 03 — discovery categories and Teacher course overview (IN_PROGRESS)
+
+- Added read-only public ACTIVE category directory with minimal ID/name DTO and bounded deterministic paging; catalog and Landing share the loading hook. Public course GET now accepts categoryId and filters before pagination; existing page-local text search remains unchanged. Runtime build/restart is not authorized or performed, so real integration awaits a matching backend.
+- Teacher Overview has balanced metadata cards, formatted VND, past-start warning, one optional cover section with bundled icon fallback, and four tabs. Course-specific invitations remain under Sessions; OAuth stays in global Overview. Hidden course/session components no longer perform reads while unused.
+- Added owned-DRAFT PUT meeting API using existing Teacher eligibility, actor/course locks and URL validation. One Overview editor saves independently; publication still performs all existing checks and uses the confirmed link. Published link replacement remains unavailable pending reconciliation semantics. No Student Meet access changes.
+- Prepared HTTP tests for public category boundary and owned-draft Meet edits, PostgreSQL category filtering checks, and updated browser callers. Not executed. Fixture-only desktop/mobile captures at localhost:3003 showed no overflow, exactly one cover section, and category selection with zero published courses.
+- Actual persisted course tuition/date and the user's reported cover 403 remain unverified without an authenticated Teacher read. No attribution to Storage or ownership is claimed. Covers are already optional in publication service.
+- No migrations, real record mutations, production builds, CI, commits or pushes. Existing unrelated work preserved. User visual approval and subsequent runtime validation pending.
+
+## Earlier local acceptance evidence
+
+These entries preserve the original review results from the October worktrees. Current availability appears in the task ledger above and later batch records.
+
+### Teacher dashboard route migration — frontend acceptance (2026-10-25)
+
+- Moved the existing Teacher Course and Session workspace into `/teacher`,
+  `/teacher/courses` and `/teacher/courses/[courseId]`, using a shared responsive
+  Teacher layout. `/teacher/profile` reuses existing onboarding/profile information;
+  `/teacher/settings` reuses personal-profile and password components. `/account`
+  retains shared account/onboarding functions and links to teaching management.
+- Current-account and onboarding API checks gate Teacher routes. Existing backend
+  eligibility/ownership checks remain authoritative. No authentication business-rule,
+  backend, migration or database changes; in-memory session behavior is unchanged.
+- Recovered prior browser run: 195 passed, 1 failed. The mobile keyboard test raced
+  route completion and the temporary eligibility-check hiding of controls. Updated
+  the navigation helper to wait for the destination URL and visible heading; the
+  keyboard test now also asserts focus before Enter. No delay or assertion removal.
+- Focused mobile rerun: **3 passed, 0 failed, 0 skipped**. Complete relevant browser
+  regression run: **196 passed, 0 failed, 0 skipped**, 98 each at 390x844 and 1440x900
+  (`frontend/teacher-migration-acceptance.log`). Covered roles, direct routes,
+  onboarding, profile/password, Course and Session workflows and retained Course/
+  unsaved Session context. Reviewed responsive screenshots; overflow checks passed.
+- Frontend unit tests: **19 passed, 0 failed, 0 skipped**. TypeScript, ESLint,
+  production build and `git diff --check` passed. Browser APIs were mocked and the
+  build used an unused loopback API origin; no Supabase or live backend access.
+- Ready for frontend acceptance only; live browser/backend acceptance remains open.
+  TASK-010, TASK-035 and TASK-037 remain IN_PROGRESS. No publication, regeneration,
+  Calendar, Meet, Enrollment or Payment functionality was added.
+
+### TASK-035 / TASK-037 — Teacher frontend integration (2026-10-24)
+
+- Integrated `teacher-sessions.tsx` into the existing `/account` Teacher Course
+  details. Reuses the authenticated API client for all nine schedule/Session
+  endpoints, preserving string IDs and backend ownership/eligibility enforcement.
+- Added weekly-rule validation, initial-generation confirmation, paginated Session
+  and history reads, nullable text editing, Course-local rescheduling and confirmed
+  cancellation. `session-input.ts` rejects DST gaps/ambiguities without silently
+  selecting an offset. No automatic mutation retries; uncertain outcomes and stale
+  conflicts require explicit reload before further writes.
+- TypeScript, ESLint and production build passed. Frontend unit tests: **19 passed,
+  0 failed, 0 skipped**. Final focused browser run: **12 passed, 0 failed, 0 skipped**
+  across 390x844 and 1440x900. Course/routing regressions in the preceding run:
+  **20 passed, 0 failed, 0 skipped**. Initial new-test selector failures were fixed
+  before the focused rerun; these are separate runs, not one combined clean run.
+- Reviewed desktop/mobile screenshots under `frontend/test-results/`; horizontal
+  overflow assertions passed. The fixture intentionally returns an unavailable
+  personal-profile response; this is not live profile evidence.
+- Browser APIs were intercepted; production build used an unused loopback API
+  origin and tests used port 3012. No Supabase or database access. Live disposable
+  browser/backend acceptance was not run under the available memory constraints.
+- TASK-035 and TASK-037 remain **IN_PROGRESS**. No regeneration, publication,
+  Calendar, Meet, Enrollment or Payment functionality was added.
+
+### TASK-035 — Backend Phase 3 rescheduling/history and cancellation (2026-10-24)
+
+- Added owned POST reschedule, GET schedule-changes and POST cancel using the
+  existing Course controller/service/repository, JWT/Teacher eligibility and
+  User -> Course -> Session lock order. Added `RescheduleInput` and
+  `ScheduleChangeDto`; no migration or external integration.
+- Rescheduling validates explicit offsets, microsecond input precision, new
+  minute-level times within one Course-local date and strict future cutoffs.
+  Expected times reject stale changes; identical requests with current expected
+  values are no-ops. Actual changes and old/new history commit atomically.
+  Course locks serialize half-open overlap checks against SCHEDULED Sessions.
+- Cancellation preserves identity/number/times/history; repeat requests preserve
+  the original reason and updatedAt. Calendar-event records block rescheduling
+  and initial cancellation with CALENDAR_SYNC_REQUIRED. Nothing synchronizes or
+  deletes Calendar records; there are no replacements, Course status changes or refunds.
+- Focused unit/HTTP plus Phase 1/2 regressions: **44 passed, 0 failed, 0 errors,
+  0 skipped** (`backend/target/session-phase3-focused.log`). Full bounded Maven
+  verify: **332 passed, 0 failed, 0 errors, 116 skipped** (448 discovered), including
+  successful executable JAR packaging (`backend/target/session-phase3-verify.log`).
+  Infrastructure suites remain opt-in in full verify.
+- Separate fresh PostgreSQL 18 run: **24 passed, 0 failed, 0 errors, 0 skipped**
+  (`backend/target/session-phase3-persistence.log`), including 6 new Phase 3 cases.
+  Verified sequential history, no-op/stale detection, repeat cancellation, released
+  slots/adjacency, Calendar guard, lifecycle/current eligibility, nested ownership,
+  same-Session concurrent stale conflicts, different-Session overlap races and
+  rollback of the Session update when history insertion fails. Existing 18
+  Course/Schedule/Session persistence cases also passed.
+- Flyway V1–V6 applied and validated unchanged on fresh empty allowlisted
+  `127.0.0.1:55437/task010_courses`, owner `task010_test`, using temporary credentials.
+  Ignored fixture: `backend/target/session-phase3-db-47b82f5565a9448195db077af1fc03bc`.
+  The disposable cluster stopped cleanly. No Supabase or persistent database access.
+- TASK-035/TASK-037 remain IN_PROGRESS. No frontend, regeneration, publication,
+  Calendar/Meet, Enrollment, Payment or refund functionality is claimed.
+
+### TASK-035 — Backend Phase 2 Teacher Session reads and content editing (2026-10-24)
+
+- Implemented owned GET Session list/detail and PATCH title/content in the existing
+  Course controller/service/repository; added `SessionDto` and `SessionInput`.
+  Reused Course text validation without changing its behavior. SecurityConfiguration
+  permits only approved Teacher GET/PATCH routes under the existing Bearer chain.
+- Current Teacher eligibility and nested database ownership protect all reads/writes.
+  PATCH locks User -> Course -> Session and allows only SCHEDULED Sessions under
+  DRAFT/PUBLISHED Courses. Omitted fields remain unchanged; explicit null clears.
+  Only title/content/updated_at are written, preserving scheduling and lifecycle.
+  Safe DTOs omit participation, payment and Calendar data. All IDs remain strings.
+- Focused unit/HTTP and Course/Schedule regression tests: **36 passed, 0 failed,
+  0 errors, 0 skipped** (`backend/target/session-focused.log`). Includes 4 new
+  SessionInput tests and 6 SessionHttp tests covering Unicode, malformed inputs,
+  pagination/filtering, DTO privacy, state and authorization boundaries.
+- Full bounded Maven verify: **324 passed, 0 failed, 0 errors, 110 skipped**
+  (434 discovered), executable JAR packaging successful. Log:
+  `backend/target/session-verify.log`. Opt-in infrastructure suites remain skipped
+  in this run; separate PostgreSQL results below are not counted as mocked coverage.
+- Fresh disposable PostgreSQL 18 integration: **18 passed, 0 failed, 0 errors,
+  0 skipped**, including 4 new Phase 2 persistence tests plus the 14 existing
+  Course/Schedule tests. Verified nested mismatch denial, ordering/filtering,
+  null/omitted fields, state/scheduling preservation, transactional rollback,
+  concurrent different-field merge and same-field last-committed-write-wins.
+  Flyway V1–V6 applied/validated unchanged to the empty allowlisted target
+  `127.0.0.1:55437/task010_courses`, owner `task010_test`, temporary credentials.
+  Log: `backend/target/session-persistence.log`. Fresh ignored fixture directory:
+  `backend/target/session-db-4196859743ec480996aa8cfb2de58222`; cluster stopped cleanly.
+- No Supabase/persistent database, migration, frontend or excluded business feature
+  changes. Phase 1 generation Location now resolves to the implemented Session list.
+  TASK-035 and TASK-037 remain IN_PROGRESS: rescheduling, cancellation, regeneration,
+  UI, protected Student access and wider acceptance remain outside this slice.
+
+### TASK-035 / TASK-037 — Backend Phase 1 weekly rules and initial generation (2026-10-24)
+
+- Implemented GET/PUT `/api/v1/teacher/courses/{courseId}/schedule` and POST
+  `/api/v1/teacher/courses/{courseId}/sessions/generate` in the existing Course
+  controller/service/repository. `ScheduleDto` keeps string IDs; `SchedulePlan`
+  validates strict rules and merges bounded weekly occurrence streams using the
+  Course IANA timezone and injected Clock. DST gaps/ambiguities are rejected.
+- Current eligible Teacher and database ownership checks apply to every operation.
+  User then Course locks serialize replacement, generation and Course PATCH.
+  Initial generation is atomic; repeated generation cannot append another batch.
+  Existing Session rows lock changes to planning date, timezone and count while
+  unrelated valid Draft edits and unchanged planning values remain allowed.
+- Existing SecurityConfiguration permits only the three approved methods/routes.
+  Browser CORS permits PUT for schedule replacement; Bearer-only business transport
+  and existing cookie-backed CSRF controls remain unchanged.
+- Full bounded Maven `verify`: **314 passed, 0 failed, 0 errors, 106 skipped**
+  (420 discovered); executable JAR packaging succeeded. This includes 8
+  SchedulePlan unit tests, 10 Course HTTP/security tests and 3 Course service tests.
+  Recovered successful log: `backend/target/schedule-verify.log`. Initial focused
+  run exposed an unset test CORS origin; the fixture was corrected and the full
+  verification passed without weakening the preflight assertion.
+- Separate opt-in disposable PostgreSQL 18 run: **14 passed, 0 failed, 0 errors,
+  0 skipped**, comprising the 8 existing Course persistence cases and 6 scheduling
+  cases. Flyway V1–V6 migrated/validated unchanged against an empty guarded target,
+  `127.0.0.1:55437/task010_courses`, owner `task010_test`, with temporary credentials.
+  Verified exact count/numbering/null content, identity-preserving replacement,
+  ownership/lifecycle denial, planning protection, later-DST rejection, SQL failure
+  rollback after a prior insert, duplicate concurrent generation, and replacement
+  versus generation in both lock orders. Log: `backend/target/schedule-persistence.log`.
+  The newly created cluster was stopped cleanly; no existing database or Supabase
+  was accessed. Ignored fixture directory:
+  `backend/target/schedule-db-bd6ac517a5314a49a69b9acc45599c6f`.
+- No migration, frontend, publication, Meet/Calendar, Enrollment or Payment changes.
+  The generated Location references a future Session list route; no Session read
+  endpoint is claimed. Regeneration, individual adjustments/cancellation/content,
+  protected Student reads, UI and broader task acceptance remain incomplete.
+  TASK-035 and TASK-037 remain **IN_PROGRESS**.
+
+The following records preserve earlier evidence and attribution. Their historical dates, commands, scope statements and outcomes describe the original verification sessions, not checks rerun by this rewrite. Historical references to changed files or empty Git indexes concern those sessions. Reports/build artifacts may be overwritten by later runs.
+
+### TASK-046 — Teacher certificate persistence and deployment evidence
+
+- Status: IN_PROGRESS; deployment evidence recorded 2026-10-11 from the previously observed successful deployment. TASK-005 remains IN_PROGRESS; certificate backend/frontend functionality is not complete.
+- V1 and V2 migration SQL remain unchanged. Supabase Development now has 23 application tables plus flyway_schema_history.
+- Isolated verification: DatabaseMigrationTests passed (1 test, 0 failures/errors/skips), covering V1 regression checks, V2 columns/constraints, and restart without reapplying migrations.
+- Recovery evidence: pg_dump 17.11 backed up Development PostgreSQL 17.6; restoration into isolated PostgreSQL 17.11 passed schema, history, index and per-table data-fingerprint comparisons. The protected backup remains outside Git; source application tables were empty. Original ownership/grants and Supabase Storage bytes were not covered by the local restore.
+- Deployment (agent-observed): standalone Flyway 12.4.0, public schema, target 2, validateOnMigrate enabled; normal validation passed and migrate() applied exactly V2 once. No Spring Boot startup, repair, baseline, clean or retry. An earlier standalone validate() attempt stopped before migration and was corrected under explicit approval.
+- Read-only post-deployment verification: V1 checksum -2127326753 and V2 checksum 1628706782, both successful and ordered; exact 23-table set; seven certificate columns, identity PK, TeacherProfile FK with RESTRICT, status CHECK and three valid/ready indexes. Existing V1 columns and constraints remained unchanged.
+- Remaining: TASK-006/TASK-007 security and TASK-033/TASK-011 profile/discovery dependencies; exact API contracts, Storage upload/bucket/path/delivery/cleanup, public-profile eligibility and stale-review protocol. No certificate controllers, services, repositories, UI or Storage integration. Backend implementation paused at these unresolved contracts; task/feature statuses remain IN_PROGRESS.
+
+### TASK-043 — Separate frontend Student Dashboard preview (2026-10-18)
+
+The approved frontend-only slice is implemented at `/student/dashboard`; it does not implement or complete TASK-043 organizational Google Calendar synchronization. The original integration remains BLOCKED on G-CALENDAR.
+
+- Files: `frontend/src/app/student/dashboard/page.tsx`, `frontend/src/features/student/dashboard-preview.ts`, `student-dashboard.tsx`, `student-dashboard.module.css`, `frontend/src/features/auth/account-control.tsx`, and `frontend/tests/e2e/student-dashboard.spec.ts`.
+- Reuses the in-memory Student session and existing Bearer-authenticated `GET /api/v1/users/me/profile` for account information. No new API endpoint or backend authorization policy.
+- Month navigation, date selection, Vietnam timezone, session indicators/details, upcoming sessions, course cards, responsive sidebar and profile navigation. Calendar/course/session fixtures are explicitly labelled sample data; no real Meet URL or payment/refund/assignment action is exposed.
+- Verification: TypeScript, ESLint and isolated production build passed. Focused Playwright dashboard suite: 16 passed, 0 failed, 0 skipped. Shared authentication/navigation, landing and Student/Teacher profile regressions: 38 passed, 0 failed, 0 skipped. Tests use mocked API responses, one worker and isolated port 3109.
+- Desktop 1440x900 and mobile 390x844 full-page screenshots reviewed; no horizontal overflow. Local ignored artifacts: `frontend/test-results/dashboard-wide.png` and `dashboard-narrow.png`.
+- Remaining: approved real enrolled-course/session APIs, server-enforced Enrollment access and protected participation links, assignment/payment/refund integration, and separately approved Google Calendar synchronization. No live backend integration claimed. Port 3000 and backend/database files remain untouched.
+
+### TASK-011 — Frontend Course Discovery preview (2026-10-18)
+
+- User-approved frontend-only slice: `/courses` catalog and `/courses/[slug]` detail, with shared Header/Footer, responsive indigo/cyan cards, Vietnamese tuition formatting, keyword search, category filtering, empty results, route loading/error boundaries and unknown-course handling.
+- Implementation: `frontend/src/app/courses/`, `frontend/src/features/course/`, `frontend/src/components/site-shell.tsx`, `frontend/src/app/page.tsx`, `frontend/src/features/student/student-dashboard.tsx`; tests in `frontend/tests/e2e/course-discovery.spec.ts` and updated `foundation.spec.ts`.
+- Typed local fixtures reuse dashboard sample course identities. No course/category/enrollment API exists or is called. Preview labels identify course, Teacher, tuition, category and schedule data as samples. Admin-managed categories and Teacher-owned courses remain the approved model; no creation/admin functionality added.
+- Capacity and enrollment information is unavailable rather than inferred. Enrollment/payment controls are disabled, no successful purchase is simulated and no Meet URL or protected content is exposed. Student-to-Teacher payment direction is preserved.
+- Dashboard sidebar and preview empty-enrollment state link to discovery; a calendar date without sessions remains a separate state. Existing session/profile API and Student login redirects are unchanged.
+- Verification: ESLint, TypeScript and isolated production build passed. Focused Playwright suite: 38 passed, 0 failed, 0 skipped after correcting search/select test expectations. Coverage includes search/filter/detail/direct refresh, missing courses, empty results, dashboard links, authentication redirects, calendar behavior and desktop/mobile overflow. Screenshots at 1440x900 and 390x844 reviewed; local ignored artifacts are `frontend/test-results/courses-{wide,narrow}.png` and `course-detail-{wide,narrow}.png`.
+- Remaining: approved public DTO/anonymous visibility/search contracts, implemented category/course APIs, real enrollment lookup and authorized enrollment/payment workflow. Loading/error boundaries are implemented but no live course API failure was exercised. TASK-011/FEAT-006 remain IN_PROGRESS; original TASK-043 Calendar integration stays BLOCKED. No backend/database/migration/Supabase changes or live integration claim.
+
+### TASK-010 — Phase 1 Teacher-owned Draft Course backend (2026-10-24)
+
+- Approved backend-only slice: POST/GET `/api/v1/teacher/courses` and GET/PATCH
+  `/api/v1/teacher/courses/{courseId}`. Create DRAFT; list/detail all owned states;
+  update DRAFT only. Explicit safe DTOs, string IDs, ID-ascending pagination,
+  no-store responses, strict allowlisted input and merged-state validation.
+- Implementation: `backend/src/main/java/com/englishlearning/features/course/`
+  (CourseController, CourseExceptionHandler, CourseDto, CourseRepository,
+  CourseService, CourseInput, CourseFailure), plus exact Teacher route permissions
+  in SecurityConfiguration. No dependency, entity table or migration added.
+- Reuse TeacherBusinessEligibility; recheck the locked account snapshot on writes.
+  Owner predicates are part of repository queries. User -> Course -> newly selected
+  Category row locking serializes writes with Admin deactivation. Retain unchanged
+  inactive Categories; changed selections must be active. Same-field edits use
+  last-committed-write-wins; disjoint edits merge against the current locked row.
+- Tests: CourseInputTests (5), CourseServiceTests (3), CourseHttpTests (7), and
+  opt-in CoursePersistenceTests (8). Existing no-database contexts mock the new
+  repository; prior denied-route assertions explicitly model onboarding denial
+  and still assert 403/no Course access. No authorization assertion was removed.
+- Final Maven verify: 403 discovered, 303 passed, 0 failed, 0 errors, 100 skipped;
+  executable Spring Boot JAR packaging succeeded. The skipped suites are opt-in
+  database/SMTP/live suites, including the eight separately executed Course tests.
+  Local ignored evidence: `backend/target/course-verify.log`.
+- Separate PostgreSQL 18.6 verification: 8 passed, 0 failed, 0 errors, 0 skipped.
+  Exact-target guard: `jdbc:postgresql://127.0.0.1:55437/task010_courses`, owner
+  `task010_test`, initially empty schema, ephemeral credentials. Unchanged Flyway
+  V1–V6 migrated and validated. Tests cover real persistence, ownership, all-state
+  reads/draft-only updates, inactive references, discount clearing, rollback,
+  simultaneous PATCH merging, same-field commit order, Category deactivation races,
+  and current account/onboarding eligibility. No Session or schedule side effects.
+  Local ignored evidence: `backend/target/course-persistence.log`.
+- Reproduction: provision a fresh disposable PostgreSQL target matching that exact
+  URL/user, supply COURSE_TEST_URL/USER/PASSWORD privately, then run Maven with
+  `-Dtest=CoursePersistenceTests -DcoursePersistence=true`. The suite refuses a
+  nonempty schema and does not clean/reset databases. Full verification uses an
+  ephemeral APP_SECURITY_PASSWORD_RESET_HMAC_SECRET and explicit Mockito agent.
+  Maven heap 192 MiB, test heap 256 MiB, one fork; sequential runs only.
+- Initial verification blockers were test setup: missing ephemeral recovery key,
+  Windows pg_ctl descendant waiting, missing repository mocks and obsolete
+  route-denial fixtures. Corrected before the passing final runs. Disposable
+  clusters were stopped and retained under ignored backend/target; existing local
+  databases/services were not touched. No Supabase connection or production migration.
+- Codex review guided by Ponytail instructions checked input boundaries, ownership,
+  current account eligibility, lock ordering, DTO exposure and test coverage; this
+  is not an independent review engine. git diff --check passed.
+- Remaining: Teacher Course UI/live HTTP browser acceptance, publication contract,
+  Session scheduling contract and later lifecycle operations. No Meet/Calendar,
+  Enrollment/Payment or public discovery API was implemented. POST is not
+  idempotent and must not be automatically retried after an uncertain response.
+  TASK-010/FEAT-007 and TASK-034 remain IN_PROGRESS. No commit or push performed.
+
+### TASK-010 — Teacher Draft Course frontend slice (2026-10-24)
+
+- Added TeacherCourses and scoped responsive styles under frontend/src/features/teacher,
+  integrated into the approved Teacher onboarding section of the existing /account
+  workspace. No new public/private route or role-login destination was introduced.
+- Uses the existing authorized() Bearer-only client for owned Course list/detail,
+  create/PATCH and paginated active Teacher Categories. The helper body type now permits
+  nested JSON DTOs; fetch credentials, security and single-request behavior are unchanged.
+- Supports status filtering, pagination, all approved draft fields, optional discount,
+  inactive current Category retention, DRAFT-only editing and read-only other states.
+  Decimal money/percent and IDs remain strings; integer controls use database limits.
+  Backend validation remains authoritative. Unknown mutation outcomes block further
+  writes until explicit successful reload. Duplicate submissions are guarded; no retries.
+- Authentication expiry clears the shared session; authorization denial hides loaded
+  Course content. No client-supplied owner, Meet, publication or participation fields.
+- Verification: TypeScript, ESLint, production build and git diff --check passed.
+  Shared frontend unit tests: 15 passed, 0 failed, 0 skipped. Mocked Playwright:
+  20 passed, 0 failed, 0 skipped (16 Course cases plus 4 Student navigation regressions),
+  one worker, zero retries, isolated port 3012. Initial four failures were Category
+  select locator mismatches; accessible-role locators corrected before final passing run.
+- Desktop 1440x900/mobile 390x844 screenshots reviewed, no horizontal overflow.
+  Ignored screenshots: frontend/test-results/teacher-courses-owned-list-061aa-ntion-and-responsive-layout-{narrow,wide}/teacher-draft.png.
+  Logs: backend/target/course-ui-{typecheck,lint,unit,build,browser}.log.
+- Build used an unused loopback API origin (127.0.0.1:18081) for mocked tests. This is
+  a test build; rebuild with the approved API origin before manual backend testing.
+  No environment file was changed and no backend/database/Supabase connection occurred.
+- Live browser-to-disposable-backend acceptance was deferred because available RAM
+  was below 1 GiB during verification. Mocked acceptance does not prove live integration.
+  TASK-010 and TASK-034 remain IN_PROGRESS. Remaining: live UI acceptance and separately
+  approved publication/scheduling/lifecycle work. No commits, pushes or branch changes.
+
+### Login UI and Remember Me — IN_PROGRESS
+Isolated `codex/login-remember` branch: compact login/registration styling, Vietnamese login validation and errors, optional persistent HttpOnly refresh cookies with unchanged seven-day server lifetime. Token-free browser restoration hint; no token/password browser storage. Uncertain restoration consumes the hint and requires explicit login. No production rollout or schema change.
+Targeted verification: 104 backend tests passed; frontend TypeScript and ESLint passed (three existing image warnings); 18 frontend unit tests passed. Desktop/mobile browser regressions are registered for CI, not executed locally. See LOGIN_REMEMBER_REVIEW.md for boundaries and file manifest.

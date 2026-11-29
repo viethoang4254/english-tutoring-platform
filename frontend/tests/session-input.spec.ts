@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {localToInstant,localInput,nullableText,validateRules} from "../src/features/teacher/session-input.ts";
+import {firstPlannedLesson,localToInstant,localInput,nullableText,validateRules} from "../src/features/teacher/session-input.ts";
 test("weekly rules reject overlaps and duplicates while allowing adjacent intervals",()=>{
   const a={dayOfWeek:1,startTime:"09:00",endTime:"10:00"};
   assert.throws(()=>validateRules([a,a]));assert.throws(()=>validateRules([a,{...a,startTime:"09:30"}]));
@@ -24,4 +24,11 @@ test("DST gaps and repeated times fail rather than choosing an offset",()=>{
   assert.throws(()=>localToInstant("2030-11-03T01:30","America/New_York"));
   assert.equal(localToInstant("2030-03-10T03:30","America/New_York"),"2030-03-10T07:30:00.000Z");
   assert.throws(()=>localToInstant("2030-02-30T12:00","UTC"));
+});
+
+test("first weekly lesson follows the earliest matching course-local weekday and time",()=>{
+  const monday={dayOfWeek:1,startTime:"09:00",endTime:"10:00"};
+  assert.equal(firstPlannedLesson("2026-11-19",[]),undefined);
+  assert.equal(firstPlannedLesson("2026-11-19",[monday]),"2026-11-23T09:00");
+  assert.equal(firstPlannedLesson("2026-11-19",[monday,{...monday,dayOfWeek:4}]),"2026-11-19T09:00");
 });

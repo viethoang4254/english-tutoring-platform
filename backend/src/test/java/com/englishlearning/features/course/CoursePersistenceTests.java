@@ -13,6 +13,7 @@ import org.springframework.core.env.MapPropertySource;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import java.sql.*;
+import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -31,7 +32,7 @@ class CoursePersistenceTests {
         assertEquals("jdbc:postgresql://127.0.0.1:15437/task010_courses",url); assertEquals("task010_test",user);
         assertEquals(0,count("SELECT count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema')"));
         var flyway=Flyway.configure().dataSource(url,user,password).cleanDisabled(true).load();
-        flyway.migrate(); flyway.validate(); assertEquals(11,count("SELECT count(*) FROM flyway_schema_history WHERE success"));
+        flyway.migrate(); flyway.validate(); assertEquals(16,count("SELECT count(*) FROM flyway_schema_history WHERE success"));
         var props=new HashMap<String,Object>();
         props.put("spring.datasource.url",url);props.put("spring.datasource.username",user);props.put("spring.datasource.password",password);
         props.put("spring.flyway.enabled",false);props.put("spring.jpa.hibernate.ddl-auto","validate");props.put("spring.sql.init.mode","never");
@@ -41,6 +42,10 @@ class CoursePersistenceTests {
         context=new SpringApplicationBuilder(EnglishLearningApplication.class).web(WebApplicationType.NONE)
                 .initializers(c->c.getEnvironment().getPropertySources().addFirst(new MapPropertySource("isolated-course-test",props))).run();
         courses=context.getBean(CourseService.class); categories=context.getBean(CategoryService.class);
+        var empty=new TransactionTemplate(context.getBean(PlatformTransactionManager.class)).execute(tx ->
+            context.getBean(com.englishlearning.features.user.repository.AdminUserRepository.class).analytics("all",null,Instant.now()));
+        assertEquals(0,empty.totals().users());assertEquals(0,empty.totals().payments());
+        assertEquals("0.00",empty.totals().confirmedTuition().amount());assertTrue(empty.courseTuition().isEmpty());assertTrue(empty.days().isEmpty());
         sql("INSERT INTO users(email,password_hash,full_name,role,email_verified,locked,created_at,updated_at) VALUES ('admin@example.invalid','unused','Fixture','ADMIN',true,false,now(),now()),('teacher@example.invalid','unused','Fixture','TEACHER',true,false,now(),now()),('other@example.invalid','unused','Fixture','TEACHER',true,false,now(),now())");
         admin=count("SELECT id FROM users WHERE role='ADMIN'");teacher=count("SELECT id FROM users WHERE email='teacher@example.invalid'");other=count("SELECT id FROM users WHERE email='other@example.invalid'");
         sql("INSERT INTO teacher_applications(teacher_id,specialization,teaching_experience,introduction,status,submitted_at,reviewed_at,reviewed_by,created_at,updated_at) SELECT id,'Fixture','Fixture','Fixture','APPROVED',now(),now(),"+admin+",now(),now() FROM users WHERE role='TEACHER'");
@@ -53,11 +58,71 @@ class CoursePersistenceTests {
         category=categories.create(admin,Map.of("name","Category")).id().value();
     }
     Map<String,Object> fields() { var f=CourseInputTests.fields(); f.put("categoryId",Long.toString(category));return f; }
+    @Test void fourDemoCoursesHaveTwentyOwnedSessionsAndSeedIdempotently() throws Exception {
+        var target=org.springframework.test.util.AopTestUtils.getUltimateTargetObject(courses);
+        var previous=org.springframework.test.util.ReflectionTestUtils.getField(target,"clock");
+        org.springframework.test.util.ReflectionTestUtils.setField(target,"clock",java.time.Clock.fixed(Instant.parse("2026-11-18T00:00:00Z"),java.time.ZoneOffset.UTC));
+        try {
+            var categoryIds=new HashMap<String,Long>();
+            for(String name:List.of("Giao tiếp","Luyện thi","Công sở"))categoryIds.put(name,categories.create(admin,Map.of("name",name)).id().value());
+            var unrelated=courses.create(other,fields());
+            var ids=DemoCourseFixture.seed(context,teacher,categoryIds);
+            assertEquals(ids,DemoCourseFixture.seed(context,teacher,categoryIds));
+            assertEquals(4,ids.size());assertEquals(5,count("SELECT count(*) FROM courses"));
+            assertEquals(20,count("SELECT count(*) FROM sessions"));assertEquals(0,count("SELECT count(*) FROM payments"));
+            var all=new ArrayList<com.englishlearning.features.course.dto.SessionDto.Summary>();
+            for(long id:ids){
+                assertEquals("DRAFT",courses.get(teacher,id).status());
+                var outline=courses.outline(teacher,id);
+                assertFalse(outline.requirements().isBlank());assertFalse(outline.outcomes().isBlank());
+                assertNotEquals(outline.objectives(),outline.outcomes());
+                assertEquals(5,outline.stages().get(0).topics().size());
+                assertThrows(CourseFailure.class,()->courses.get(other,id));
+                assertEquals(CourseFailure.Reason.MEET_URL_INVALID,assertThrows(CourseFailure.class,()->courses.publish(teacher,id,null)).reason());
+                var sessions=courses.sessions(teacher,id,0,20,null).items();assertEquals(5,sessions.size());
+                assertEquals(List.of(1,2,3,4,5),sessions.stream().map(s->s.sessionNumber()).toList());
+                for(var session:sessions){
+                    assertEquals("SCHEDULED",session.status());assertNotNull(session.title());
+                    assertFalse(session.scheduledStartAt().isBefore(Instant.parse("2026-11-18T17:00:00Z")));
+                    assertEquals(90,java.time.Duration.between(session.scheduledStartAt(),session.scheduledEndAt()).toMinutes());
+                    var topic=outline.stages().get(0).topics().get(session.sessionNumber()-1);
+                    assertEquals("Buổi "+session.sessionNumber()+": "+session.title(),topic.title());
+                    assertEquals(topic.description(),courses.session(teacher,id,session.id().value()).content());
+                }
+                all.addAll(sessions);
+            }
+            all.sort(Comparator.comparing(s->s.scheduledStartAt()));
+            for(int i=1;i<all.size();i++)assertFalse(all.get(i).scheduledStartAt().isBefore(all.get(i-1).scheduledEndAt()));
+            assertEquals(unrelated,courses.get(other,unrelated.id().value()));
+            assertTrue(context.getBean(PublicCourseService.class).list(0,20).items().isEmpty());
+            var collision=fields();collision.put("name","Tiếng Anh giao tiếp cơ bản");
+            var protectedCourse=courses.create(teacher,collision);
+            assertThrows(IllegalStateException.class,()->DemoCourseFixture.seed(context,teacher,categoryIds));
+            assertEquals(protectedCourse,courses.get(teacher,protectedCourse.id().value()));
+            assertEquals(20,count("SELECT count(*) FROM sessions"));
+        } finally {org.springframework.test.util.ReflectionTestUtils.setField(target,"clock",previous);}
+    }
+    @Test void adminOversightFiltersAllOwnersWithoutParticipationSecrets() throws Exception {
+        var first=courses.create(teacher,fields());var second=courses.create(other,fields());
+        sql("UPDATE courses SET status='PUBLISHED',meet_url='https://meet.google.com/abc-defg-hij' WHERE id="+second.id().value());
+        var oversight=context.getBean(AdminCourseService.class);
+        var page=oversight.list(admin,0,1,"",null,null,null);
+        assertEquals(first.id(),page.items().get(0).id());assertTrue(page.hasNext());
+        var next=oversight.list(admin,1,1,"",null,null,null);assertEquals(second.id(),next.items().get(0).id());assertFalse(next.hasNext());
+        assertEquals(List.of(second.id()),oversight.list(admin,0,20,"",other,category,"PUBLISHED").items().stream().map(c->c.id()).toList());
+        assertTrue(oversight.list(admin,0,20,"no-match",null,null,null).items().isEmpty());
+        var detail=oversight.detail(admin,first.id().value());assertEquals(0,detail.enrollmentCount());assertEquals(0,detail.recordedSessions());assertNull(detail.firstSessionAt());
+        assertFalse(Arrays.stream(detail.getClass().getRecordComponents()).anyMatch(c->c.getName().toLowerCase().matches(".*(meet|token|email|student).*")));
+        assertThrows(CourseFailure.class,()->oversight.list(teacher,0,20,"",null,null,null));
+        assertThrows(CourseFailure.class,()->oversight.detail(other,first.id().value()));
+    }
     @Test void publicDiscoveryUsesPublishedRowsAcrossOwnersAndStablePagination() throws Exception {
         var first=courses.create(teacher,fields());var second=courses.create(other,fields());
         var hidden=courses.create(teacher,fields());
         sql("UPDATE courses SET status='PUBLISHED',meet_url='https://meet.google.com/private' WHERE id IN ("+first.id().value()+","+second.id().value()+")");
         var discovery=context.getBean(PublicCourseService.class);
+        assertEquals(2,discovery.list(0,20,first.category().id().value()).items().size());
+        assertTrue(discovery.list(0,20,Long.MAX_VALUE).items().isEmpty());
         var page=discovery.list(0,1);
         assertEquals(List.of(first.id()),page.items().stream().map(c->c.id()).toList());assertTrue(page.hasNext());
         var next=discovery.list(1,1);assertEquals(second.id(),next.items().get(0).id());assertFalse(next.hasNext());
@@ -399,6 +464,23 @@ class CoursePersistenceTests {
         sql("CREATE TRIGGER reject_history BEFORE INSERT ON session_schedule_changes FOR EACH ROW EXECUTE FUNCTION reject_history()");
         try {assertThrows(RuntimeException.class,()->courses.reschedule(teacher,id,sid,move(adjacent,"2030-02-01T12:00:00Z","2030-02-01T13:00:00Z")));assertEquals(adjacent,courses.session(teacher,id,sid));assertEquals(1,courses.history(teacher,id,sid,0,20).items().size());}
         finally {sql("DROP TRIGGER reject_history ON session_schedule_changes");sql("DROP FUNCTION reject_history()");}
+    }
+    @Test void personalSyncSchedulesAfterCommitAndRetainsLegacyReview()throws Exception {
+        long id=contentCourse();var initial=courses.sessions(teacher,id,0,20,null).items().get(0);
+        long sid=initial.id().value();
+        sql("INSERT INTO session_calendar_events(session_id,provider,sync_status,created_at,updated_at) VALUES ("+sid+",'GOOGLE_CALENDAR','PENDING',now(),now())");
+        org.springframework.test.util.ReflectionTestUtils.setField(courses,"personalCalendarSync",true);
+        try {
+            var changed=courses.reschedule(teacher,id,sid,move(courses.session(teacher,id,sid),"2030-02-01T12:00:00Z","2030-02-01T13:00:00Z"));
+            assertEquals(Instant.parse("2030-02-01T12:00:00Z"),changed.scheduledStartAt());
+            assertTrue(count("SELECT count(*) FROM calendar_sync_changes WHERE entity='session' AND entity_id="+sid)>0);
+            assertTrue(count("SELECT count(*) FROM calendar_sync_changes WHERE entity='legacy-review' AND entity_id="+sid)>0);
+            assertEquals("CANCELLED",courses.cancel(teacher,id,sid,Map.of()).status());
+            assertEquals(1,count("SELECT count(*) FROM session_calendar_events WHERE session_id="+sid));
+        } finally {
+            org.springframework.test.util.ReflectionTestUtils.setField(courses,"personalCalendarSync",false);
+            sql("DELETE FROM session_calendar_events WHERE session_id="+sid);
+        }
     }
     @Test void phaseThreeLifecycleFutureAndEligibility() throws Exception {
         long id=contentCourse(),sid=courses.sessions(teacher,id,0,20,null).items().get(0).id().value();

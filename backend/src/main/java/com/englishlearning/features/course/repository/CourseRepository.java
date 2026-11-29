@@ -9,12 +9,15 @@ import com.englishlearning.features.course.dto.ScheduleChangeDto;
 import com.englishlearning.features.course.service.RescheduleInput;
 import com.englishlearning.features.course.service.SessionInput;
 import com.englishlearning.features.course.service.CourseInput;
+import com.englishlearning.features.payment.repository.PaymentRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Query;
 import java.math.BigDecimal;
 import java.time.*;
 import java.util.*;
 import org.springframework.stereotype.Repository;
+import static com.englishlearning.features.enrollment.repository.EnrollmentRepository.*;
+import static com.englishlearning.features.payment.repository.PaymentRepository.ACTIVE_DESTINATION;
 
 @Repository
 public class CourseRepository {
@@ -32,29 +35,72 @@ public class CourseRepository {
             new ApiId(((Number)r[0]).longValue()),new ApiId(((Number)r[1]).longValue()),(String)r[2],
             ((Number)r[3]).intValue(),(String)r[4],instant(r[5]),instant(r[6]),(String)r[7],(String)r[8])).toList();
     }
+    public List<com.englishlearning.features.course.dto.AdminCourseDto> oversight(int page,int size,String search,Long teacher,Long category,String status,Long id) {
+        var query=em.createNativeQuery("""
+            SELECT c.id,c.name,c.description,c.tuition,c.currency,u.id,u.full_name,k.id,k.name,c.status,c.timezone,
+              (SELECT count(*) FROM public.enrollments e WHERE e.course_id=c.id),
+              (SELECT count(*) FROM public.enrollments e WHERE e.course_id=c.id AND e.status='ACTIVE'),
+              c.session_count,(SELECT count(*) FROM public.sessions s WHERE s.course_id=c.id),
+              (SELECT count(*) FROM public.sessions s WHERE s.course_id=c.id AND s.status='SCHEDULED'),
+              (SELECT min(s.scheduled_start_at) FROM public.sessions s WHERE s.course_id=c.id AND s.status='SCHEDULED'),
+              (SELECT max(s.scheduled_end_at) FROM public.sessions s WHERE s.course_id=c.id AND s.status='SCHEDULED')
+            FROM public.courses c JOIN public.users u ON u.id=c.teacher_id JOIN public.course_categories k ON k.id=c.category_id
+            WHERE strpos(lower(c.name),:search)>0
+            """+(teacher==null?"":" AND c.teacher_id=:teacher")+(category==null?"":" AND c.category_id=:category")
+              +(status==null?"":" AND c.status=:status")+(id==null?"":" AND c.id=:id")+" ORDER BY c.id")
+            .setParameter("search",search.toLowerCase(Locale.ROOT));
+        if(teacher!=null)query.setParameter("teacher",teacher);
+        if(category!=null)query.setParameter("category",category);
+        if(status!=null)query.setParameter("status",status);
+        if(id!=null)query.setParameter("id",id);
+        return ((List<?>)query.setFirstResult(page*size).setMaxResults(size+1).getResultList()).stream().map(value->{
+            Object[] r=(Object[])value;
+            return new com.englishlearning.features.course.dto.AdminCourseDto(new ApiId(((Number)r[0]).longValue()),(String)r[1],(String)r[2],
+                ApiMoney.from(((BigDecimal)r[3]).setScale(2),(String)r[4]),
+                new PublicCourseDto.Teacher(new ApiId(((Number)r[5]).longValue()),(String)r[6]),
+                new PublicCourseDto.Category(new ApiId(((Number)r[7]).longValue()),(String)r[8]),(String)r[9],(String)r[10],
+                ((Number)r[11]).longValue(),((Number)r[12]).longValue(),((Number)r[13]).intValue(),((Number)r[14]).longValue(),
+                ((Number)r[15]).longValue(),r[16]==null?null:instant(r[16]),r[17]==null?null:instant(r[17]));
+        }).toList();
+    }
     private static final String PUBLIC_SELECT = """
         SELECT c.id,c.name,c.description,c.tuition,c.currency,k.id,k.name,u.id,u.full_name,
-               c.planned_start_date,c.timezone,c.session_count,c.thumbnail_path IS NOT NULL
+               c.planned_start_date,c.timezone,c.session_count,c.thumbnail_path IS NOT NULL,
+               c.discount_percent,c.discount_start_at,c.discount_end_at,c.max_students,
+        """ + "(" + FIRST_START + "c.id), (" + OCCUPIED + "c.id" + OCCUPIES_SEAT + "), " + """
+               u.role='TEACHER' AND NOT u.locked AND EXISTS (
+                   SELECT 1 FROM public.teacher_applications a WHERE a.teacher_id=u.id AND a.status='APPROVED'),
+               (SELECT bank_bin FROM public.teacher_payment_accounts WHERE teacher_id=u.id AND
+        """ + ACTIVE_DESTINATION + ") " + """
         FROM public.courses c JOIN public.course_categories k ON k.id=c.category_id
         JOIN public.users u ON u.id=c.teacher_id
         WHERE c.status='PUBLISHED'
         """;
-    public List<PublicCourseDto> publicList(int page,int size) {
-        return ((List<?>)em.createNativeQuery(PUBLIC_SELECT+" ORDER BY c.id")
+    public record Offer(PublicCourseDto course, PaymentRepository.Price price, int capacity, Instant firstStart,
+                        long occupied, boolean teacherEligible, String destinationBin) {}
+    public List<Offer> publicList(int page,int size,Long categoryId,Instant now) {
+        var query=em.createNativeQuery(PUBLIC_SELECT+(categoryId==null?"":" AND c.category_id=:categoryId")+" ORDER BY c.id")
+                .setParameter("now",now);
+        if(categoryId!=null)query.setParameter("categoryId",categoryId);
+        return ((List<?>)query
                 .setFirstResult(Math.multiplyExact(page,size)).setMaxResults(size+1).getResultList())
-                .stream().map(this::publicDto).toList();
+                .stream().map(this::offer).toList();
     }
-    public Optional<PublicCourseDto> publicFind(long id) {
-        var rows=em.createNativeQuery(PUBLIC_SELECT+" AND c.id=:id").setParameter("id",id).getResultList();
-        return rows.isEmpty()?Optional.empty():Optional.of(publicDto(rows.get(0)));
+    public Optional<Offer> publicFind(long id,Instant now) {
+        var rows=em.createNativeQuery(PUBLIC_SELECT+" AND c.id=:id").setParameter("id",id).setParameter("now",now).getResultList();
+        return rows.isEmpty()?Optional.empty():Optional.of(offer(rows.get(0)));
     }
-    private PublicCourseDto publicDto(Object value) {
+    private Offer offer(Object value) {
         Object[] r=(Object[])value;
-        return new PublicCourseDto(new ApiId(((Number)r[0]).longValue()),
+        var course=new PublicCourseDto(new ApiId(((Number)r[0]).longValue()),
                 (String)r[1],(String)r[2],ApiMoney.from(((BigDecimal)r[3]).setScale(2),(String)r[4]),
                 new PublicCourseDto.Category(new ApiId(((Number)r[5]).longValue()),(String)r[6]),
                 new PublicCourseDto.Teacher(new ApiId(((Number)r[7]).longValue()),(String)r[8]),
-                r[9] instanceof LocalDate d?d:((java.sql.Date)r[9]).toLocalDate(),(String)r[10],((Number)r[11]).intValue(),(Boolean)r[12]);
+                r[9] instanceof LocalDate d?d:((java.sql.Date)r[9]).toLocalDate(),(String)r[10],((Number)r[11]).intValue(),(Boolean)r[12],false);
+        var price=new PaymentRepository.Price((BigDecimal)r[3],(String)r[4],(BigDecimal)r[13],
+                r[14]==null?null:instant(r[14]),r[15]==null?null:instant(r[15]));
+        return new Offer(course,price,((Number)r[16]).intValue(),r[17]==null?null:instant(r[17]),
+                ((Number)r[18]).longValue(),(Boolean)r[19],(String)r[20]);
     }
     public String cover(long id, boolean publishedOnly) {
         var rows = em.createNativeQuery("SELECT thumbnail_path FROM public.courses WHERE id=:id AND thumbnail_path IS NOT NULL"
@@ -145,6 +191,15 @@ public class CourseRepository {
         return new SessionDto(new ApiId(((Number)r[0]).longValue()),new ApiId(((Number)r[1]).longValue()),
                 ((Number)r[2]).intValue(),(String)r[3],instant(r[4]),instant(r[5]),(String)r[6],
                 (String)r[7],(String)r[8],instant(r[9]),instant(r[10]));
+    }
+    public java.util.Optional<String> ownedMeeting(long actor,long id) {
+        List<?> rows=em.createNativeQuery("SELECT coalesce(meet_url,'') FROM public.courses WHERE id=:id AND teacher_id=:actor")
+                .setParameter("id",id).setParameter("actor",actor).getResultList();
+        return rows.stream().findFirst().map(String.class::cast);
+    }
+    public void updateMeeting(long actor,long id,String url,Instant now) {
+        em.createNativeQuery("UPDATE public.courses SET meet_url=:url,updated_at=:now WHERE id=:id AND teacher_id=:actor AND status='DRAFT'")
+            .setParameter("url",url).setParameter("now",now).setParameter("id",id).setParameter("actor",actor).executeUpdate();
     }
     public boolean publishDraft(long actor, long id, String meetUrl, Instant now) {
         return em.createNativeQuery("""

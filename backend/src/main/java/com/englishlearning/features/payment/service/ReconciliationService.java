@@ -74,7 +74,7 @@ public class ReconciliationService {
         } else if(p.status().equals("CONFIRMED"))failure="PAYMENT_ALREADY_CONFIRMED";
         if(failure==null && replay==null) {
             if(failure==null && (student==null || student.locked() || student.role()!=Role.STUDENT))failure="STUDENT_INELIGIBLE";
-            if(failure==null && rows.conflictingObligation(context.enrollment(),payment))failure="CONFLICTING_PAYMENT";
+            if(failure==null && rows.conflictingObligation(context.enrollment(),payment,now))failure="CONFLICTING_PAYMENT";
             if(failure==null && !enrollment.status().equals("PENDING"))failure="ENROLLMENT_NOT_PENDING";
             boolean expired=!p.expiresAt().isAfter(now) || reservationExpired || p.status().equals("EXPIRED");
             if(failure==null && !Set.of("PENDING","EXPIRED").contains(p.status()))failure="PAYMENT_NOT_RECONCILABLE";
@@ -84,7 +84,10 @@ public class ReconciliationService {
             long occupied=enrollments.occupied(course,now);
             long ownSeat=reservationExpired?0:1;
             if(failure==null && occupied-ownSeat>=parent.capacity())failure="MANUAL_RESOLUTION_REQUIRED_NO_CAPACITY";
-            if(failure==null)rows.activate(payment,context.enrollment(),now);
+            if(failure==null) {
+                if(late)enrollments.expirePayments(context.enrollment(),now);
+                rows.activate(payment,context.enrollment(),now);
+            }
         }
         return rows.recordAttempt(payment,teacher,evidence,late,now,failure,replay);
     }

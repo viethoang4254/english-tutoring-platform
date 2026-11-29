@@ -4,9 +4,10 @@ export interface Account {
   id: string; bankBin: string | null; bankCode: string; bankName: string | null;
   holderName: string; accountNumber: string; reviewStatus: "PENDING" | "APPROVED" | "REJECTED" | "UNREVIEWED";
   selectionStatus: "ACTIVE" | "INACTIVE"; hasQrImage: boolean; createdAt: string;
+  rejectionReason?: string | null;
 }
 export interface Page<T> { items: T[]; page: number; size: number; hasNext: boolean }
-export interface QueueItem { id: string; teacherId: string; bankName: string; submittedAt: string }
+export interface QueueItem { id: string; teacherId: string; bankName: string; submittedAt: string; holderName: string; accountNumber: string; status: string }
 export interface Review { teacherId: string; account: Account; reviewedBy: string | null; reviewedAt: string | null; rejectionReason: string | null }
 export const statuses = {PENDING:"Chờ xét duyệt", APPROVED:"Đã phê duyệt", REJECTED:"Đã từ chối", UNREVIEWED:"Chưa xét duyệt"};
 export const teacherPath = "/teacher/payment-accounts", adminPath = "/admin/payment-accounts";
@@ -29,6 +30,7 @@ export function reasonError(reason: string) {
   if (!reason.trim() || reason.length>2000 || controls(reason)) return "Nhập lý do từ chối (tối đa 2000 ký tự, không có ký tự điều khiển).";
 }
 export async function imageError(file: File | null) {
+  if(file&&/\.jfif$/i.test(file.name)&&file.type!=="image/jpeg")return "Ảnh JFIF này không được trình duyệt nhận dạng là JPEG. Hãy chọn ảnh PNG hoặc JPEG hợp lệ; ứng dụng không tự chuyển đổi ảnh.";
   if (!file || !file.size || file.size > 5*1024*1024 || !["image/png","image/jpeg"].includes(file.type))
     return "Chọn ảnh PNG hoặc JPEG tối đa 5 MiB.";
   const bytes = new Uint8Array(await file.arrayBuffer());

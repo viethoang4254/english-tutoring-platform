@@ -37,6 +37,20 @@ class CourseHttpTests extends AuthenticationHttpTestSupport {
     @org.springframework.test.context.bean.override.mockito.MockitoBean
     com.englishlearning.features.course.service.CourseCoverStorage coverStorage;
 
+    @Test void meetingEditRequiresOwnedDraftAndValidUrl() throws Exception {
+        String path="/api/v1/teacher/courses/2/meeting";
+        String body="{\"meetUrl\":\"https://meet.google.com/abc-defg-hij\"}";
+        account(Role.STUDENT,true,false);
+        mvc.perform(put(path).header("Authorization","Bearer access").contentType("application/json").content(body)).andExpect(status().isForbidden());
+        account(Role.TEACHER,true,false);
+        mvc.perform(put(path).header("Authorization","Bearer access").contentType("application/json").content(body)).andExpect(status().isNotFound());
+        when(courseRepository.find(1,2,true)).thenReturn(Optional.of(row("DRAFT")));
+        mvc.perform(put(path).header("Authorization","Bearer access").contentType("application/json").content("{\"meetUrl\":\"https://example.invalid\"}")).andExpect(status().isBadRequest());
+        mvc.perform(put(path).header("Authorization","Bearer access").contentType("application/json").content(body)).andExpect(status().isOk()).andExpect(jsonPath("$.meetUrl").value("https://meet.google.com/abc-defg-hij"));
+        verify(courseRepository).updateMeeting(eq(1L),eq(2L),eq("https://meet.google.com/abc-defg-hij"),any());
+        when(courseRepository.find(1,2,true)).thenReturn(Optional.of(row("PUBLISHED")));
+        mvc.perform(put(path).header("Authorization","Bearer access").contentType("application/json").content(body)).andExpect(status().isConflict());
+    }
     @Test void coverRequiresAnOwnedDraftAndPublishedReadsOnly() throws Exception {
         var image = new java.io.ByteArrayOutputStream();
         javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(6,4,1),"png",image);

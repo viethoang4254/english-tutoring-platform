@@ -1,11 +1,35 @@
 .workspace { min-width: 0; display: grid; gap: 1rem; }
+.reservation { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.65rem 1rem; padding-top:.85rem; border-top:1px solid var(--ui-border); }
+.reservation p { margin:0; font-size:.86rem; line-height:1.55; color:var(--ui-muted); }
+.reservation p:last-child { color:var(--ui-ink); font-weight:650; font-variant-numeric:tabular-nums; }
 .toolbar, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
 .cards { display: grid; gap: 1rem; }
-.card { padding: 1.25rem; border: 1px solid #dfe1ec; border-radius: 1rem; background: white; overflow-wrap: anywhere; }
+.card { padding: 1.25rem; border: 1px solid var(--ui-border); border-radius: 1rem; background: var(--ui-surface); overflow-wrap: anywhere; }
 .card h2 { margin-top: 0; }
 .card p { line-height: 1.6; }
-.note { color: #475569; }
-.dialog { max-width: min(30rem, calc(100vw - 2rem)); border: 1px solid #dfe1ec; border-radius: 1rem; padding: 1.5rem; }
-.dialog::backdrop { background: #17203688; }
+.note { color: var(--ui-muted); }
+.dialog { max-width: min(30rem, calc(100vw - 2rem)); border: 1px solid var(--ui-border); border-radius: 1rem; padding: 1.5rem; }
+.dialog::backdrop { background: color-mix(in srgb, var(--ui-ink) 53%, transparent); }
+.tabs { display: flex; flex-wrap: wrap; gap: .35rem; }
+.tabs a { display: inline-flex; align-items: center; min-height: 44px; padding: .45rem .75rem; color: var(--ui-ink); border-radius: var(--ui-radius); }
+.tabs a:hover, .tabs a[aria-current="page"] { background: var(--ui-accent-soft); color: var(--ui-accent-hover); }
+.tabs a[aria-current="page"] { font-weight: 700; }
 .workspace button, .workspace a { overflow-wrap: anywhere; }
 @media (max-width: 600px) { .card { padding: 1rem; } .actions > * { flex: 1 1 auto; } }
+
+.toolbar {justify-content:flex-end;padding:.75rem 0}
+.card {border-color:var(--ui-border);box-shadow:var(--ui-shadow)}
+.cardHeading {display:flex;align-items:center;justify-content:space-between;gap:.75rem;flex-wrap:wrap}
+.cardHeading h2 {margin:0;font-size:1.15rem;color:var(--ui-ink)}
+.card p {margin:.5rem 0;color:var(--ui-muted);font-size:.925rem}
+.status {display:inline-block;padding:.3rem .65rem;border-radius:1rem;background:var(--ui-accent-soft);color:var(--ui-accent-hover);font-size:.85rem;font-weight:600}
+.card .actions {margin-top:1rem}.empty {text-align:center;background:white;border:1px solid var(--ui-border);border-radius:1rem;padding:2rem 1rem;box-shadow:var(--ui-shadow)}
+.empty h2 {font-size:1.15rem;margin:0 0 1rem}.workspace .actions button:not([class]) {min-height:44px;padding:.5rem .8rem;border:1px solid var(--ui-border);border-radius:.6rem;background:white;color:var(--ui-accent)}
+.workspace a {display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:.6rem .9rem;box-sizing:border-box;text-decoration:none;border-radius:.65rem;font-weight:600;font-size:.9rem}
+.workspace .courseLink {justify-content:flex-start;padding:0;font:inherit;color:var(--ui-ink)}
+.workspace .courseLink:hover,.workspace .courseLink:focus-visible {color:var(--ui-accent-hover);text-decoration:underline}
+.courseToolbar { display:flex; align-items:center; justify-content:space-between; gap:.6rem; margin-block:-.4rem -.55rem; }
+.courseToolbar a,.courseToolbar .reload { display:inline-flex; align-items:center; gap:7px; min-height:44px; padding:.3rem .15rem; background:transparent; border:0; border-radius:4px; color:#486359; font-size:.84rem; font-weight:600; cursor:pointer; }
+.courseToolbar svg { width:16px; height:16px; flex:none; }
+.courseToolbar a:hover,.courseToolbar .reload:hover { color:var(--ui-accent-hover); text-decoration:underline; }
+.courseToolbar .reload:disabled { opacity:.55; cursor:wait; }

@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
+import { teacherPanel } from '../support/teacher-navigation';
 import { randomUUID } from 'node:crypto';
-import { api, fixture, mutation, register } from '../support/live-fixtures';
+import { api, fixture, mutation, register, expectTeacherDecision, adminMutation } from '../support/live-fixtures';
 
 test('owner publishes a draft visible across public and Student catalogs', async ({page,request}) => {
   test.setTimeout(180_000);
@@ -14,7 +15,7 @@ test('owner publishes a draft visible across public and Student catalogs', async
   const owner = await register(request,true);
   const application = await request.get(api+'/teacher/onboarding',{headers:owner.headers});
   expect(application.status()).toBe(200);
-  expect((await request.post(api+'/admin/teacher-applications/'+(await application.json()).applicationId+'/approve',{headers:adminHeaders})).status()).toBe(204);
+  await expectTeacherDecision(await adminMutation(request,'/admin/teacher-applications/'+(await application.json()).applicationId+'/approve',adminHeaders));
   const title = 'Publication '+randomUUID();
   const category = await request.post(api+'/admin/categories',{headers:adminHeaders,data:{name:title}});
   expect(category.status()).toBe(201);
@@ -29,7 +30,7 @@ test('owner publishes a draft visible across public and Student catalogs', async
   const other = await register(request,true);
   const otherApplication = await request.get(api+'/teacher/onboarding',{headers:other.headers});
   expect(otherApplication.status()).toBe(200);
-  expect((await request.post(api+'/admin/teacher-applications/'+(await otherApplication.json()).applicationId+'/approve',{headers:adminHeaders})).status()).toBe(204);
+  await expectTeacherDecision(await adminMutation(request,'/admin/teacher-applications/'+(await otherApplication.json()).applicationId+'/approve',adminHeaders));
   expect((await request.post(course+'/publish',{headers:other.headers,data:{meetUrl:'https://meet.google.com/abc-defg-hij'}})).status()).toBe(404);
   expect((await request.put(course+'/schedule',{headers:owner.headers,data:{rules:[{dayOfWeek:2,startTime:'09:00',endTime:'10:00'}]}})).status()).toBe(200);
   expect((await request.post(course+'/sessions/generate',{headers:owner.headers})).status()).toBe(201);
@@ -43,9 +44,8 @@ test('owner publishes a draft visible across public and Student catalogs', async
   for (const decision of ['reject','approve']) {
     const bankId=fixture('fixture',{action:'publication-account',id:owner.id});
     await expectBankConflict();
-    expect((await request.post(api+'/admin/payment-accounts/'+bankId+'/'+decision,{
-      headers:adminHeaders,...(decision==='reject'?{data:{reason:'CI review'}}:{})
-    })).status()).toBe(204);
+    expect((await adminMutation(request,'/admin/payment-accounts/'+bankId+'/'+decision,adminHeaders,
+      decision==='reject'?{reason:'CI review'}:undefined)).status()).toBe(204);
     if(decision==='reject') await expectBankConflict();
   }
   const editorPath='/teacher/courses/'+id;
@@ -54,8 +54,10 @@ test('owner publishes a draft visible across public and Student catalogs', async
     await page.getByLabel('Mật khẩu',{exact:true}).fill(owner.password);
     await page.getByRole('button',{name:'Đăng nhập',exact:true}).click();
     await expect(page).toHaveURL(/\/teacher$/);
-    await page.evaluate(path=>(window as unknown as {next:{router:{push:(p:string)=>void}}}).next.router.push(path),editorPath);
+    await teacherPanel(page,"Quản lý khóa học");
+    await page.getByRole("listitem").filter({hasText:title}).getByRole("button",{name:"Xem chi tiết",exact:true}).click();
     await expect(page).toHaveURL(url=>url.pathname===editorPath);
+    await page.getByRole('button',{name:'Cài đặt',exact:true}).click();
   }
   await page.goto('/login');
   await signInAndOpenOwnerDraft();
@@ -115,7 +117,12 @@ test('owner publishes a draft visible across public and Student catalogs', async
   const saved = await request.get(course+'/outline',{headers:owner.headers});
   expect(saved.status()).toBe(200);
   expect((await saved.json()).stages[0].topics[0].title).toBe('At the station');
-  await page.getByLabel('Liên kết Google Meet').fill('https://meet.google.com/abc-defg-hij');
+  await page.getByRole('button',{name:'Tổng quan',exact:true}).click();
+  await page.getByRole('button',{name:'Thêm liên kết Google Meet',exact:true}).click();
+  await page.getByLabel('Liên kết phòng học').fill('https://meet.google.com/abc-defg-hij');
+  await page.getByRole('button',{name:'Lưu liên kết',exact:true}).click();
+  await expect(page.getByText('Đã thiết lập liên kết',{exact:true})).toBeVisible();
+  await page.locator('summary').filter({hasText:'Xuất bản khóa học'}).click();
   const response=page.waitForResponse(r=>r.url()===course+'/publish' && r.request().method()==='POST');
   await page.getByRole('button',{name:'Xuất bản khóa học'}).click();
   expect((await response).status()).toBe(200);
@@ -136,19 +143,24 @@ test('owner publishes a draft visible across public and Student catalogs', async
   }
   await page.getByRole('link',{name:title,exact:true}).click();
   await expect(page).toHaveURL(new RegExp('/courses/'+id+'$'));
-  await expect(page.getByRole('heading',{name:title,exact:true})).toBeVisible();
+  await expect(page.getByRole('heading',{level:1,name:title,exact:true})).toBeVisible();
   await expectPublishedCover();
   await expect(page.getByText('Discuss travel plans',{exact:true})).toBeVisible();
-  await page.getByText('1. Travel conversations',{exact:true}).click();
+  await expect(page.locator('#lo-trinh').getByRole('heading',{name:/Travel conversations/})).toBeVisible();
+  await page.locator('#lo-trinh summary').filter({hasText:'At the station'}).click();
   await expect(page.getByText('Ask for departure times',{exact:true})).toBeVisible();
   await page.goto('/login');
   await page.getByLabel('Email',{exact:true}).fill(student.email);
   await page.getByLabel('Mật khẩu',{exact:true}).fill(student.password);
   await page.getByRole('button',{name:'Đăng nhập',exact:true}).click();
   await expect(page).toHaveURL(/\/student\/dashboard$/);
-  const toggle=page.locator('button[aria-controls="student-navigation"]');
-  if(await toggle.isVisible())await toggle.click();
-  await page.locator('#student-navigation').getByRole('link',{name:'Khám phá khóa học'}).click();
+  await expect(page.getByRole('heading',{level:1,name:'Tổng quan',exact:true})).toBeVisible();
+  const toggle=page.locator('[data-dashboard-toggle]');
+  if(await toggle.isVisible() && await toggle.getAttribute('aria-expanded')==='false')await toggle.click();
+  const catalogLink=page.getByRole('navigation',{name:'Điều hướng học viên',exact:true}).getByRole('link',{name:'Khám phá khóa học',exact:true});
+  await expect(catalogLink).toBeVisible();
+  await catalogLink.click();
+  await expect(page).toHaveURL(/\/student\/dashboard\/courses$/);
   await expectPublishedCover();
   await page.getByRole('link',{name:title,exact:true}).click();
   await expect(page).toHaveURL(new RegExp('/student/dashboard/courses/'+id+'$'));
@@ -157,4 +169,68 @@ test('owner publishes a draft visible across public and Student catalogs', async
   await expect(page.getByText('Discuss travel plans',{exact:true})).toBeVisible();
   await page.getByText('1. Travel conversations',{exact:true}).click();
   await expect(page.getByText('Ask for departure times',{exact:true})).toBeVisible();
+  await test.step('real checkout and Teacher-controlled payment activation',async()=>{
+    await page.getByRole('link',{name:'Đăng ký khóa học',exact:true}).click();
+    await expect(page).toHaveURL(new RegExp('/student/dashboard/courses/'+id+'/checkout$'));
+    await expect(page.getByRole('button',{name:'Xác nhận và thanh toán',exact:true})).toBeEnabled();
+    const preview=await request.get(api+'/student/courses/'+id+'/checkout',{headers:student.headers});
+    expect(preview.status()).toBe(200);const quote=await preview.json();
+    expect(quote.course.id).toBe(id);expect(quote.enrollment).toBeNull();expect(quote.paymentId).toBeNull();expect(quote.price.finalAmount).toBe('1500000');
+    expect(JSON.stringify(quote)).not.toContain('meet.google.com');
+    const paid=page.waitForResponse(r=>r.url().endsWith('/payments')&&r.request().method()==='POST');
+    await page.getByRole('button',{name:'Xác nhận và thanh toán',exact:true}).click();
+    const response=await paid;expect(response.status()).toBe(201);const payment=await response.json();
+    await expect(page).toHaveURL(new RegExp('/student/enrollments\\?id='+payment.enrollmentId+'$'));
+    expect(payment.finalAmount).toBe(quote.price.finalAmount);expect(payment.status).toBe('PENDING');
+    const calendarQuery=new URLSearchParams({from:new Date().toISOString(),to:new Date(Date.now()+61*86400000).toISOString(),page:'0',size:'100'});
+    const studentCalendar=async(headers:Record<string,string>)=>{
+      const response=await request.get(api+'/student/calendar/sessions?'+calendarQuery,{headers});
+      expect(response.status()).toBe(200);const body=await response.json();
+      expect(JSON.stringify(body)).not.toContain('meet.google.com');
+      return body.items as {courseId:string;status:string;timezone:string;courseTitle:string}[];
+    };
+    expect(await studentCalendar(student.headers)).toEqual([]);
+    const ownedSessions=await request.get(course+'/sessions',{headers:owner.headers});
+    expect(ownedSessions.status()).toBe(200);
+    const sessionId=(await ownedSessions.json()).items[0].id;
+    const joinUrl=api+'/student/sessions/'+sessionId+'/join';
+    expect((await request.get(joinUrl,{headers:student.headers})).status()).toBe(403);
+    const meeting=await request.get(course+'/meeting',{headers:owner.headers});
+    expect(meeting.status()).toBe(200);expect(meeting.headers()['cache-control']).toBe('no-store');
+    expect(await meeting.json()).toEqual({meetUrl:'https://meet.google.com/abc-defg-hij'});
+    expect((await request.get(course+'/meeting',{headers:other.headers})).status()).toBe(404);
+
+    const root=api+'/student/enrollments/'+payment.enrollmentId;
+    expect((await request.get(root+'/course-access',{headers:student.headers})).status()).toBe(403);
+    expect((await request.post(root+'/payments',{headers:student.headers})).status()).toBe(200);
+    const secondStudent=await register(request,false);
+    expect((await request.get(api+'/student/payments/'+payment.id,{headers:secondStudent.headers})).status()).toBe(404);
+    expect((await request.get(api+'/student/payments/'+payment.id+'/qr-image',{headers:secondStudent.headers})).status()).toBe(404);
+    await page.getByRole('button',{name:'VietQR thanh toán khóa học',exact:true}).click();
+    const qr=page.getByRole('img',{name:'VietQR thanh toán khóa học',exact:true});await expect(qr).toBeVisible();
+    await expect.poll(()=>qr.evaluate(el=>(el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+    await expect(page.getByRole('button',{name:'Mở khóa học',exact:true})).toHaveCount(0);
+    const confirm=course+'/payments/'+payment.id+'/confirm-manually';
+    const evidence={bankBin:payment.bankBin,accountNumber:payment.accountNumber,bankTransactionReference:'CI-'+randomUUID(),receivedAt:payment.createdAt,
+      observedAmount:Number(payment.finalAmount),currency:'VND',transferDescription:payment.transferReference,transferReference:payment.transferReference,attested:true};
+    expect((await request.post(confirm,{headers:student.headers,data:evidence})).status()).toBe(403);
+    expect((await request.post(confirm,{headers:other.headers,data:evidence})).status()).toBe(404);
+    expect((await request.post(confirm,{headers:owner.headers,data:evidence})).status()).toBe(200);
+    expect((await request.post(confirm,{headers:owner.headers,data:evidence})).status()).toBe(200);
+    await expect(page.getByText('Thanh toán đã được xác nhận. Đăng ký đang hoạt động.')).toBeVisible({timeout:40_000});
+    await expect(page.getByRole('button',{name:'Tải lại thanh toán',exact:true})).toHaveCount(0);
+    await page.getByRole('button',{name:'Mở khóa học',exact:true}).click();
+    await expect(page.getByRole('link',{name:'Vào lớp qua Google Meet'})).toHaveAttribute('href','https://meet.google.com/abc-defg-hij');
+    const active=await request.get(root,{headers:student.headers});expect((await active.json()).status).toBe('ACTIVE');
+    const calendar=await studentCalendar(student.headers);
+    expect(calendar).toHaveLength(2);
+    for(const session of calendar)expect(session).toMatchObject({courseId:id,courseTitle:title,status:'SCHEDULED',timezone:'Asia/Ho_Chi_Minh'});
+    expect(await studentCalendar(secondStudent.headers)).toEqual([]);
+    const joined=await request.get(joinUrl,{headers:student.headers});
+    expect(joined.status()).toBe(200);expect(joined.headers()['cache-control']).toBe('no-store');
+    expect(await joined.json()).toEqual({meetUrl:'https://meet.google.com/abc-defg-hij'});
+    expect((await request.get(joinUrl,{headers:secondStudent.headers})).status()).toBe(403);
+    expect((await request.get(joinUrl,{headers:owner.headers})).status()).toBe(403);
+
+  });
 });

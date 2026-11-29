@@ -22,6 +22,19 @@ final class BrowserSecurityFilters {
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "OPTIONS"));
         configuration.setAllowedHeaders(List.of("Content-Type", "Authorization", "X-XSRF-TOKEN", "Idempotency-Key"));
         var source = new UrlBasedCorsConfigurationSource();
+        var google=new CorsConfiguration(configuration);
+        google.setAllowedMethods(List.of("GET","POST","DELETE","OPTIONS"));
+        source.registerCorsConfiguration("/api/v1/integrations/google-calendar/**",google);
+        source.registerCorsConfiguration("/api/v1/integrations/google-calendar",google);
+        var teacherAccount = new CorsConfiguration(configuration);
+        teacherAccount.setAllowedMethods(List.of("GET", "DELETE", "OPTIONS"));
+        source.registerCorsConfiguration("/api/v1/teacher/payment-accounts/*",teacherAccount);
+        var assignment = new CorsConfiguration(configuration);
+        assignment.setAllowedMethods(List.of("PUT", "DELETE", "OPTIONS"));
+        source.registerCorsConfiguration("/api/v1/teacher/courses/*/assignments/*", assignment);
+        var admin=new CorsConfiguration(configuration);
+        admin.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
+        source.registerCorsConfiguration("/api/v1/admin/**",admin);
         source.registerCorsConfiguration("/**", configuration);
         var filter = new CorsFilter(source);
         filter.setCorsProcessor(new DefaultCorsProcessor() {

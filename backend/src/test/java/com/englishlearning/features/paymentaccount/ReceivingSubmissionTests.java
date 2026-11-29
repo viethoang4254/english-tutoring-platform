@@ -95,4 +95,67 @@ class ReceivingSubmissionTests {
         doThrow(new ReceivingFailure(ReceivingFailure.Reason.UNAVAILABLE)).when(storage).put(anyString(),any());
         assertThrows(ReceivingFailure.class,this::submit);verifyNoInteractions(users);verify(storage,never()).delete(anyString());
     }
+    private void source(long owner,String review,String selection) {
+        var snapshot=new ReceivingAccount(new ApiId(8),"970436","VCB","Bank","Teacher","000111",
+            review,selection,true,now,review.equals("REJECTED")?"Unclear QR":null);
+        byte[] png=QrImage.sanitize(ReceivingImageTests.png());
+        var stored=new ReceivingAccountRepository.Stored(owner,snapshot,"original.png",QrImage.hash(png),"original-request");
+        when(rows.get(8)).thenReturn(Optional.of(stored));
+        when(rows.lock(8)).thenReturn(Optional.of(stored));
+        when(rows.currentRejection(1,8)).thenReturn(owner==1 && review.equals("REJECTED") && selection.equals("INACTIVE"));
+        when(storage.read("original.png")).thenReturn(png);
+    }
+    private ReceivingAccountService.Created correct(byte[] image) {
+        return service.resubmit(1,8,"970436","Corrected Holder","00123",UUID.randomUUID().toString(),image);
+    }
+    @Test void correctionCanKeepTheVerifiedImageAndSavesANewPendingApplication() {
+        source(1,"REJECTED","INACTIVE");
+        assertTrue(correct(null).created());
+        verify(storage).read("original.png");
+        assertNotEquals("original.png",uploaded);
+        verify(rows).insert(eq(1L),eq("970436"),eq("VCB"),anyString(),eq("Corrected Holder"),eq("00123"),
+            eq(uploaded),anyString(),anyInt(),any(),anyString(),eq(now));
+        verify(storage,never()).delete(anyString());
+    }
+    @Test void correctionCancelledDuringUploadReclaimsOnlyTheNewObject() {
+        source(1,"REJECTED","INACTIVE");
+        when(rows.currentRejection(1,8)).thenAnswer(call->uploaded==null);
+        assertThrows(ReceivingFailure.class,()->correct(ReceivingImageTests.png()));
+        assertNotNull(uploaded);
+        verify(storage).delete(uploaded);
+        verify(rows,never()).insert(anyLong(),anyString(),anyString(),anyString(),anyString(),anyString(),
+            anyString(),anyString(),anyInt(),any(),anyString(),any());
+    }
+    @Test void foreignAccountCannotBeChangedOrWithdrawn() {
+        source(6,"REJECTED","INACTIVE");
+        assertEquals(ReceivingFailure.Reason.MISSING,assertThrows(ReceivingFailure.class,()->correct(null)).reason());
+        assertEquals(ReceivingFailure.Reason.MISSING,assertThrows(ReceivingFailure.class,()->service.withdraw(1,8)).reason());
+        verifyNoInteractions(storage);
+        verify(rows,never()).withdraw(anyLong(),anyLong(),any());
+    }
+    @Test void approvedAndPendingSnapshotsCannotBeChangedOrWithdrawn() {
+        for(String review:List.of("APPROVED","PENDING")){
+            source(1,review,review.equals("APPROVED")?"ACTIVE":"INACTIVE");
+            assertEquals(ReceivingFailure.Reason.NOT_ACTIONABLE,assertThrows(ReceivingFailure.class,()->correct(ReceivingImageTests.png())).reason());
+            assertEquals(ReceivingFailure.Reason.NOT_ACTIONABLE,assertThrows(ReceivingFailure.class,()->service.withdraw(1,8)).reason());
+        }
+        verify(rows,never()).withdraw(anyLong(),anyLong(),any());
+        verifyNoInteractions(storage);
+    }
+    @Test void v15FailsClosedBeforeWritingAWithdrawal() {
+        source(1,"REJECTED","INACTIVE");
+        when(rows.withdrawalSupported()).thenReturn(false);
+        assertEquals(ReceivingFailure.Reason.UNAVAILABLE,assertThrows(ReceivingFailure.class,()->service.withdraw(1,8)).reason());
+        verify(rows,never()).withdraw(anyLong(),anyLong(),any());
+        verifyNoInteractions(storage);
+    }
+    @Test void withdrawnApplicationRetainsEvidence() {
+        source(1,"REJECTED","INACTIVE");
+        when(rows.withdrawalSupported()).thenReturn(true);
+        when(rows.withdraw(1,8,now)).thenReturn(1);
+        service.withdraw(1,8);
+        verify(users).lockAccountById(1L);
+        verify(rows).withdraw(1,8,now);
+        verifyNoInteractions(storage);
+    }
 }

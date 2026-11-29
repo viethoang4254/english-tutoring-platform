@@ -28,7 +28,7 @@ class CategoryPersistenceTests {
   sql("INSERT INTO course_categories(name,active,created_at,updated_at) VALUES ('Legacy',false,now(),now())");
   Flyway.configure().dataSource(url,user,password).cleanDisabled(true).load().migrate();
   assertEquals(1,count("SELECT count(*) FROM course_categories WHERE name='Legacy' AND NOT active"));
-  assertEquals(11,count("SELECT count(*) FROM flyway_schema_history WHERE success"));
+  assertEquals(16,count("SELECT count(*) FROM flyway_schema_history WHERE success"));
   var props=new HashMap<String,Object>();props.put("spring.datasource.url",url);props.put("spring.datasource.username",user);props.put("spring.datasource.password",password);props.put("spring.flyway.enabled",false);props.put("spring.jpa.hibernate.ddl-auto","validate");props.put("spring.sql.init.mode","never");props.put("spring.datasource.hikari.maximum-pool-size",4);props.put("spring.datasource.hikari.connection-init-sql","SET lock_timeout TO '5s'");props.put("spring.jpa.open-in-view",false);
   byte[] key=new byte[32];new java.security.SecureRandom().nextBytes(key);props.put("app.security.password-reset.hmac-secret",Base64.getEncoder().encodeToString(key));
   context=new SpringApplicationBuilder(EnglishLearningApplication.class).web(WebApplicationType.NONE).initializers(c->c.getEnvironment().getPropertySources().addFirst(new MapPropertySource("isolated-category-test",props))).run();
@@ -48,6 +48,22 @@ class CategoryPersistenceTests {
   sql("INSERT INTO courses(teacher_id,category_id,name,description,tuition,currency,min_students,max_students,planned_start_date,timezone,session_count,status,created_at,updated_at) SELECT id,"+cat.id().value()+",'Fixture','Fixture',0,'VND',1,5,current_date,'Asia/Ho_Chi_Minh',1,'DRAFT',now(),now() FROM users WHERE role='TEACHER'");
   var ready=new CountDownLatch(1);var pool=Executors.newFixedThreadPool(2);try{var a=pool.submit(()->{ready.await();return service.update(admin,cat.id().value(),Map.of("name","Renamed"));});var b=pool.submit(()->{ready.await();return service.update(other,cat.id().value(),Map.of("active",false));});ready.countDown();a.get(15,TimeUnit.SECONDS);b.get(15,TimeUnit.SECONDS);}finally{pool.shutdownNow();}
   var result=service.list(admin,0,20,null).items().get(0);assertEquals("Renamed",result.name());assertFalse(result.active());assertEquals(1,count("SELECT count(*) FROM courses WHERE category_id="+cat.id().value()));
+  assertEquals(CategoryFailure.Reason.IN_USE,assertThrows(CategoryFailure.class,()->service.delete(admin,cat.id().value())).reason());
+  assertEquals(1,count("SELECT count(*) FROM courses WHERE category_id="+cat.id().value()));
+ }
+ @Test void searchesLiteralSubstringsBeforeStatusAndPagination(){
+  service.create(admin,Map.of("name","100%_hidden","active",false));
+  service.create(admin,Map.of("name","100xxunrelated"));
+  var first=service.create(admin,Map.of("name","100%_Listening"));
+  var second=service.create(admin,Map.of("name","100%_Language"));
+  var page=service.list(admin,0,1,true,"%_l");
+  assertEquals(first.id(),page.items().get(0).id());
+  assertTrue(page.hasNext());
+  var next=service.list(admin,1,1,true,"%_L");
+  assertEquals(second.id(),next.items().get(0).id());
+  assertFalse(next.hasNext());
+  assertTrue(service.list(admin,0,20,false,"%_l").items().isEmpty());
  }
  @Test void missingAndInvalidUpdatesDoNotWrite(){var cat=service.create(admin,Map.of("name","Keep"));assertThrows(CategoryFailure.class,()->service.update(admin,Long.MAX_VALUE,Map.of("active",false)));assertThrows(CategoryFailure.class,()->service.update(admin,cat.id().value(),Collections.singletonMap("active",null)));assertTrue(service.list(admin,0,20,null).items().get(0).active());}
+ @Test void unusedCategoryCanBeDeletedWithoutAffectingOthers() throws Exception {var target=service.create(admin,Map.of("name","Disposable"));var keep=service.create(admin,Map.of("name","Retained"));service.delete(admin,target.id().value());assertEquals(0,count("SELECT count(*) FROM course_categories WHERE id="+target.id().value()));assertEquals(1,count("SELECT count(*) FROM course_categories WHERE id="+keep.id().value()));assertEquals(CategoryFailure.Reason.MISSING,assertThrows(CategoryFailure.class,()->service.delete(admin,target.id().value())).reason());}
 }

@@ -12,7 +12,15 @@ public class CategoryRepository {
  private CategoryDto dto(Object value){Object[] r=(Object[])value;return new CategoryDto(new ApiId(((Number)r[0]).longValue()),(String)r[1],(Boolean)r[2],instant(r[3]),instant(r[4]));}
  private Instant instant(Object v){return v instanceof Instant i?i:v instanceof java.time.OffsetDateTime o?o.toInstant():((java.sql.Timestamp)v).toInstant();}
  public List<CategoryDto> list(int page,int size,Boolean active){
-  var q=em.createNativeQuery("SELECT id,name,active,created_at,updated_at FROM public.course_categories"+(active==null?"":" WHERE active=:active")+" ORDER BY id ASC");
+  return list(page,size,active,"");
+ }
+ public List<CategoryDto> list(int page,int size,Boolean active,String search){
+  var conditions=new ArrayList<String>();
+  if(active!=null)conditions.add("active=:active");
+  if(!search.isEmpty())conditions.add("strpos(lower(name),lower(:search))>0");
+  String where=conditions.isEmpty()?"":" WHERE "+String.join(" AND ",conditions);
+  var q=em.createNativeQuery("SELECT id,name,active,created_at,updated_at FROM public.course_categories"+where+" ORDER BY id ASC");
+  if(!search.isEmpty())q.setParameter("search",search);
   if(active!=null)q.setParameter("active",active);
   return ((List<?>)q.setFirstResult(Math.multiplyExact(page,size)).setMaxResults(size+1).getResultList()).stream().map(this::dto).toList();
  }
@@ -26,4 +34,6 @@ public class CategoryRepository {
  public CategoryDto update(long id,String name,boolean active,Instant now){
   em.createNativeQuery("UPDATE public.course_categories SET name=:name,active=:active,updated_at=:now WHERE id=:id").setParameter("name",name).setParameter("active",active).setParameter("now",now).setParameter("id",id).executeUpdate();return find(id,false).orElseThrow();
  }
+ public boolean referenced(long id){return (Boolean)em.createNativeQuery("SELECT EXISTS(SELECT 1 FROM public.courses WHERE category_id=:id)").setParameter("id",id).getSingleResult();}
+ public int delete(long id){return em.createNativeQuery("DELETE FROM public.course_categories WHERE id=:id").setParameter("id",id).executeUpdate();}
 }

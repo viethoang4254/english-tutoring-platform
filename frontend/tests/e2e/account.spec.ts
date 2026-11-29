@@ -26,7 +26,7 @@ async function login(page: Page, navigate = true) {
   await page.getByLabel("Email", { exact: true }).fill("teacher@example.test");
   await page.getByLabel("Mật khẩu", { exact: true }).fill(" password ");
   await page.getByRole("button", { name: "Đăng nhập" }).click();
-  if (navigate) await accountPanel(page,"Hồ sơ gia sư");
+  if (navigate) await accountPanel(page,"Trạng thái hồ sơ đăng ký");
 }
 async function application(page: Page) {
   await page.getByLabel("Chuyên môn").fill(" English ");
@@ -35,12 +35,19 @@ async function application(page: Page) {
 }
 
 for (const state of ["PENDING", "APPROVED", "REJECTED"]) test(`Teacher sees ${state} and responsive layout`, async ({ page }) => {
-  const calls = await backend(page, state); await login(page);
-  await expect(page.getByText(({ PENDING: "Chờ xét duyệt", APPROVED: "Đã phê duyệt", REJECTED: "Bị từ chối" } as Record<string, string>)[state], { exact: true })).toBeVisible();
+  const calls = await backend(page, state); await login(page, false);
+  if (state === "APPROVED") {
+    await accountPanel(page, "Cài đặt tài khoản");
+    await expect(page.getByRole("region", {name: "Cài đặt tài khoản gia sư"})).toBeVisible();
+    await expect(page.getByRole("heading", {name: "Hồ sơ đăng ký gia sư"})).toHaveCount(0);
+  } else {
+    await accountPanel(page, "Trạng thái hồ sơ đăng ký");
+    await expect(page.getByText(state === "PENDING" ? "Chờ xét duyệt" : "Bị từ chối", {exact: true})).toBeVisible();
+  }
   if (state === "REJECTED") await expect(page.getByText(/Please describe your experience/)).toBeVisible();
   else await expect(page.getByRole("button", { name: "Gửi lại hồ sơ", exact: true })).toHaveCount(0);
   expect(calls.find(c => c.path.endsWith("/login"))?.csrf).toBe("csrf-test");
-  expect(calls.find(c => c.path.endsWith("/login"))?.body).toEqual({ email: "teacher@example.test", password: " password " });
+  expect(calls.find(c => c.path.endsWith("/login"))?.body).toEqual({ email: "teacher@example.test", password: " password ", rememberMe: false });
   expect(calls.find(c => c.path.endsWith("/onboarding"))?.authorization).toBe("Bearer memory-only-test-token");
   expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -62,23 +69,23 @@ test("uncertain mutation reconciles and failed lookup keeps resubmission disable
   await page.route("**/resubmit", route => route.abort());
   await page.route("**/teacher/onboarding", route => route.fulfill({ status: 503, json: { code: "AUTHENTICATION_UNAVAILABLE", message: "PRIVATE" } }));
   await page.getByRole("button", { name: "Gửi lại hồ sơ", exact: true }).click();
-  await expect(page.getByRole("status")).toContainText("Chưa xác nhận được kết quả");
-  await expect(page.getByRole("button", { name: "Gửi lại hồ sơ", exact: true })).toBeDisabled();
+  await expect(page.getByRole("status").filter({ hasText: "Chưa xác nhận được kết quả" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Gửi lại hồ sơ", exact: true })).toHaveCount(0);
   await expect(page.getByText("PRIVATE")).toHaveCount(0);
   await page.unroute("**/teacher/onboarding");
-  await page.getByRole("button", { name: "Cập nhật trạng thái hồ sơ" }).click();
+  await page.getByRole("button", { name: "Kiểm tra lại", exact: true }).click();
   await expect(page.getByRole("button", { name: "Gửi lại hồ sơ", exact: true })).toBeEnabled();
   expect(calls.filter(c => c.path.endsWith("/onboarding")).length).toBe(initialReads + 1);
 });
 
 test("reload does not silently recover and logout clears the local session", async ({ page }) => {
-  const calls = await backend(page, "PENDING"); await login(page);
+  const calls = await backend(page, "PENDING"); await login(page, false);
   await expect(page.getByText("Chờ xét duyệt", { exact: true })).toBeVisible(); await page.reload();
   expect(calls.filter(c => c.path.endsWith("/refresh"))).toHaveLength(0);
   await expect(page.getByRole("button", { name: "Tiếp tục đăng nhập" })).toHaveCount(0);
-  await login(page);
+  await login(page, false);
   await expect(page.getByText("Chờ xét duyệt", { exact: true })).toBeVisible();
-  const toggle = page.locator('button[aria-controls="dashboard-navigation"]'); if(await toggle.isVisible())await toggle.click();
+  const toggle = page.locator('[data-dashboard-toggle]'); if(await toggle.isVisible())await toggle.click();
   await page.getByRole("button", { name: "Đăng xuất", exact: true }).click();
   await expect(page.getByRole("button", { name: "Đăng nhập", exact: true })).toBeVisible();
   await expect(page.getByRole("status")).toContainText("kết thúc phiên đăng nhập hiện tại");
@@ -86,16 +93,17 @@ test("reload does not silently recover and logout clears the local session", asy
 });
 
 test("failed logout clears local data but does not claim server success", async ({ page }) => {
-  await backend(page, "PENDING"); await login(page);
+  await backend(page, "PENDING"); await login(page, false);
+  await expect(page.getByText("Chờ xét duyệt", { exact: true })).toBeVisible();
   await page.route("**/auth/logout", route => route.fulfill({ status: 503, json: { code: "AUTHENTICATION_UNAVAILABLE", message: "PRIVATE" } }));
-  const toggle = page.locator('button[aria-controls="dashboard-navigation"]'); if(await toggle.isVisible())await toggle.click();
+  const toggle = page.locator('[data-dashboard-toggle]'); if(await toggle.isVisible())await toggle.click();
   await page.getByRole("button", { name: "Đăng xuất", exact: true }).click();
   await expect(page.getByRole("status")).toContainText("chưa xác nhận được việc đăng xuất trên máy chủ");
   await expect(page.getByRole("button", { name: "Đăng nhập", exact: true })).toBeVisible();
   await expect(page.getByText("Chờ xét duyệt", { exact: true })).toHaveCount(0);
 });
 
-test("register, verify, resend and then sign in use approved contracts", async ({ page }) => {
+test("Teacher registration, resend and mailbox verification use approved contracts", { tag: "@registration-verification" }, async ({ page }) => {
   const calls = await backend(page, "PENDING"); await page.goto("/account");
   await expect(page.getByRole("button", { name: "Đăng ký gia sư", exact: true })).toHaveCount(0);
   await page.goto("/");
@@ -104,7 +112,8 @@ test("register, verify, resend and then sign in use approved contracts", async (
   await page.getByLabel("Mật khẩu", { exact: true }).fill(" password ");
   await page.getByLabel("Họ và tên").fill(" Teacher "); await application(page);
   await page.getByRole("button", { name: "Tạo tài khoản gia sư" }).click();
-  await expect(page.getByRole("status")).toContainText("Bạn chưa đăng nhập");
+  await expect(page.getByRole("status")).toContainText("Nhập mã được gửi qua email");
+  await expect(page.getByRole("status")).toContainText("Sau khi quản trị viên duyệt hồ sơ");
   expect(calls.find(c => c.path.endsWith("/register/teacher"))?.body).toEqual({ email: "teacher@example.test", password: " password ", fullName: " Teacher ", specialization: " English ", teachingExperience: " Experience ", introduction: " Introduction " });
   expect(calls.filter(c => c.path.endsWith("/login"))).toHaveLength(0);
   await page.getByLabel("Địa chỉ email nhận lại mã").fill("teacher@example.test");
@@ -114,6 +123,19 @@ test("register, verify, resend and then sign in use approved contracts", async (
   await page.getByRole("button", { name: "Xác minh mã" }).click();
   await expect(page.getByRole("status")).toContainText("Email đã được xác minh");
   expect(calls.find(c => c.path.endsWith("/email-verification"))?.body).toEqual({ token: "test-code" });
+});
+
+test("signed-in account can verify a replacement email with its mailbox code", { tag: "@registration-verification" }, async ({ page }) => {
+  const calls = await backend(page, "APPROVED", "STUDENT");
+  await page.addInitScript(() => localStorage.setItem("remember-login", "1"));
+  await page.goto("/verify-email");
+  await expect.poll(() => calls.some(call => call.path.endsWith("/users/me"))).toBe(true);
+  await page.getByLabel("Mã xác minh").fill("fixture-replacement-code");
+  await page.getByRole("button", { name: "Xác minh mã" }).click();
+  await expect(page.getByRole("status")).toContainText("Email đã được xác minh");
+  const verified = calls.filter(call => call.path.endsWith("/email-verification"));
+  expect(verified).toHaveLength(1);
+  expect(verified[0]).toMatchObject({ body: { token: "fixture-replacement-code" }, csrf: "csrf-test" });
 });
 
 test("blank application input is rejected without a request", async ({ page }) => {
@@ -127,7 +149,13 @@ test("blank application input is rejected without a request", async ({ page }) =
 for (const status of [400, 401, 403, 404, 409, 500, 503]) test(`safe onboarding ${status} response`, async ({ page }) => {
   await backend(page);
   await page.route("**/teacher/onboarding", route => route.fulfill({ status, json: { code: "TEST_ERROR", message: "PRIVATE DATABASE VALUE" } }));
-  await login(page, status !== 401); await expect(page.getByRole("status")).not.toBeEmpty();
+  await login(page, status !== 401);
+  if (status === 401) {
+    await expect(page.getByRole("status").filter({ hasText: "Phiên đăng nhập đã kết thúc" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Đăng nhập", exact: true })).toBeVisible();
+  } else {
+    await expect(page.locator('.account-workspace [role="status"][aria-live="polite"]')).not.toBeEmpty();
+  }
   await expect(page.getByText("PRIVATE DATABASE VALUE")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Gửi lại hồ sơ", exact: true })).toHaveCount(0);
 });
@@ -180,6 +208,15 @@ test("unverified login and SMTP delivery failure retain recovery guidance", asyn
   await expect(page.getByRole("status")).toContainText("Tài khoản của bạn vẫn được giữ lại");
 });
 
+test("Teacher needing approval receives the verification and application guidance", { tag: "@registration-verification" }, async ({ page }) => {
+  const calls = await backend(page, "PENDING");
+  await page.route("**/auth/login", route => route.fulfill({ status: 403, json: { code: "TEACHER_APPROVAL_REQUIRED", message: "Teacher approval required." } }));
+  await login(page, false);
+  await expect(page.getByRole("status")).toContainText("Hồ sơ gia sư chưa được phê duyệt");
+  await expect(page.getByRole("status")).toContainText("xác minh email");
+  expect(calls.filter(call => call.path.endsWith("/onboarding"))).toHaveLength(0);
+});
+
 
 test("Sign In omits recovery controls and never silently recovers", async ({ page }) => {
   const calls = await backend(page);
@@ -190,21 +227,20 @@ test("Sign In omits recovery controls and never silently recovers", async ({ pag
   expect(calls).toHaveLength(0);
 });
 
-test("native required and email validation use Vietnamese and clear after input", async ({ page }) => {
+test("login reports missing and invalid email in Vietnamese before sending any request", async ({ page }) => {
   const calls = await backend(page);
   await page.goto("/account");
   const email = page.getByLabel("Email", { exact: true });
   await page.getByRole("button", { name: "Đăng nhập" }).click();
-  await expect(email).toHaveJSProperty("validationMessage", "Vui lòng điền thông tin này.");
+  await expect(page.getByRole("status")).toHaveText("Vui lòng nhập email.");
   await email.fill("invalid");
   await page.getByLabel("Mật khẩu", { exact: true }).fill(" password ");
   await page.getByRole("button", { name: "Đăng nhập" }).click();
-  await expect(email).toHaveJSProperty("validationMessage", "Vui lòng nhập địa chỉ email hợp lệ.");
+  await expect(page.getByRole("status")).toHaveText("Email không hợp lệ.");
   expect(calls).toHaveLength(0);
   await email.fill("teacher@example.test");
-  await expect(email).toHaveJSProperty("validationMessage", "");
   await page.getByRole("button", { name: "Đăng nhập" }).click();
-  await accountPanel(page,"Hồ sơ gia sư");
+  await accountPanel(page,"Trạng thái hồ sơ đăng ký");
   await expect(page.getByText("Bị từ chối", { exact: true })).toBeVisible();
   await expect(page.locator("time")).toHaveAttribute("datetime", initial.submittedAt);
   await expect(page.locator("time")).toContainText("13/10/2026");

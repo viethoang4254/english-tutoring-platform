@@ -24,7 +24,7 @@ for(const mode of ["sessions","empty","error","denied"])test(`Calendar ${mode} m
  if(mode==="denied"){await expect(calendar.getByRole("alert")).toBeVisible();await expect(page.getByText("PRIVATE")).toHaveCount(0);return;}
  if(mode==="error"){await expect(calendar.getByRole("alert")).toBeVisible();failed=false;await calendar.getByRole("button",{name:"Tải lại"}).click();}
  await expect(calendar.locator('[aria-label="Lịch tháng"]')).toBeVisible();
- if(mode==="empty")await expect(calendar.getByRole("status")).toContainText("Không có buổi học");
+ if(mode==="empty")await expect(calendar.getByRole("status")).toHaveText("Chưa có buổi học trong khoảng thời gian này.");
  else {await expect(calendar.getByText("Owned Calendar Course")).toBeVisible();await expect(calendar.getByText("Đã hủy",{exact:true})).toBeVisible();await expect(calendar.getByText("Europe/Paris",{exact:true})).toBeVisible();}
  if(mode==="sessions"){await calendar.getByRole("button",{name:"Trang sau",exact:true}).click();await expect.poll(()=>calls.at(-1)).toContain("page=1");}
  await calendar.getByRole("button",{name:"Tuần",exact:true}).click();await expect(calendar.locator('[aria-label="Lịch tuần"]')).toBeVisible();await expect.poll(()=>calls.at(-1)).toContain("page=0");

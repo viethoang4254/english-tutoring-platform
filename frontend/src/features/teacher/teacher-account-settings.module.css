@@ -1,0 +1,4 @@
+.settings{display:grid;gap:24px;max-width:1160px;margin-inline:auto;min-width:0;color:var(--ui-ink)}
+.settings header h2{font-size:21px;margin:0 0 8px}.settings header p{color:var(--ui-muted);margin:0;line-height:1.6}
+.settings :global(.profile-card),.security{margin:0;background:var(--ui-surface);border:1px solid var(--ui-border);border-radius:var(--ui-radius);padding:clamp(16px,2vw,28px);min-width:0;box-shadow:none}
+.settings button{min-height:44px}.settings input{max-width:100%;min-width:0;box-sizing:border-box}.settings fieldset{min-width:0}.security h2{font-size:21px}.settings button:focus-visible{outline:3px solid var(--ui-accent);outline-offset:3px}

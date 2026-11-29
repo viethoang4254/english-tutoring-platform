@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { AccountControl } from "../features/auth/account-control";
 import styles from "../app/landing.module.css";
@@ -18,25 +19,34 @@ function Brand() {
   </Link>;
 }
 
-function Navigation({ home }: { home: boolean }) {
-  return <><Link href={home ? "#trang-chu" : "/#trang-chu"} aria-current={home ? "page" : undefined}>Trang chủ</Link><Link href="/courses">Khóa học</Link><Link href={home ? "#gioi-thieu" : "/#gioi-thieu"}>Giới thiệu</Link><Link href={home ? "#lien-he" : "/#lien-he"}>Liên hệ</Link></>;
+type PublicNavProps = { home?: boolean; currentPage?: "about" | "contact" };
+
+function Navigation({ home, currentPage }: PublicNavProps) {
+  return <>
+    <Link href={home ? "#trang-chu" : "/#trang-chu"} aria-current={home ? "page" : undefined}>Trang chủ</Link>
+    <Link href="/courses">Khóa học</Link>
+    <Link href="/about" aria-current={currentPage === "about" ? "page" : undefined}>Giới thiệu</Link>
+    <Link href="/contact" aria-current={currentPage === "contact" ? "page" : undefined}>Liên hệ</Link>
+  </>;
 }
 
-export function SiteHeader({ home = false }: { home?: boolean }) {
+export function SiteHeader(props: PublicNavProps) {
   return <header className={`${styles.landing} ${styles.header}`}><div className={styles.headerInner}>
       <Brand />
-      <nav className={styles.desktopNav} aria-label="Điều hướng chính"><Navigation home={home} /></nav>
+      <nav className={styles.desktopNav} aria-label="Điều hướng chính"><Navigation {...props} /></nav>
       <AccountControl />
-      <details className={styles.mobileNav}><summary>Menu <span aria-hidden="true">☰</span></summary><nav aria-label="Điều hướng di động"><Navigation home={home} /></nav></details>
+      <details className={styles.mobileNav}><summary>Điều hướng <span aria-hidden="true">☰</span></summary><nav aria-label="Điều hướng di động"><Navigation {...props} /></nav></details>
     </div></header>;
 }
 
-export function SiteFooter() {
+export function SiteFooter({showTeacherRegistration=true}:{showTeacherRegistration?:boolean}) {
   return <footer className={`${styles.landing} ${styles.footer}`} id="lien-he"><div className={styles.container}>
-      <div className={styles.footerGrid}><div><h2>THÔNG TIN</h2><Brand /><p>Nền tảng kết nối học viên với gia sư tiếng Anh qua các khóa học trực tuyến.</p><Link className={styles.teacherLink} href="/become-a-teacher">Đăng ký giảng viên <span aria-hidden="true">↗</span></Link></div>
-        <div><h2>Khám phá</h2><Link href="/#trang-chu">Trang chủ</Link><Link href="/courses">Khóa học</Link><Link href="/#gioi-thieu">Giới thiệu</Link></div>
+      <div className={styles.footerGrid}><div><h2>THÔNG TIN</h2><Brand /><p>Nền tảng kết nối học viên với gia sư tiếng Anh qua các khóa học trực tuyến.</p>{showTeacherRegistration && <Link className={styles.teacherLink} href="/become-a-teacher">Đăng ký giảng viên <span aria-hidden="true">↗</span></Link>}</div>
+        <div><h2>Khám phá</h2><Link href="/#trang-chu">Trang chủ</Link><Link href="/courses">Khóa học</Link><Link href="/about">Giới thiệu</Link></div>
         <div><h2>Tài khoản</h2><Link href="/login">Đăng nhập</Link><Link href="/register">Đăng ký học viên</Link></div>
-        <div><h2>Liên hệ</h2><p>Thông tin liên hệ chính thức sẽ được cập nhật tại đây.</p></div>
+        <div><h2>Liên hệ</h2><Link href="/contact">Gửi lời nhắn</Link></div>
       </div><div className={styles.footerBottom}>Nền tảng gia sư tiếng Anh<span>Kết nối để cùng tiến bộ.</span></div>
     </div></footer>;
 }
+
+export function PublicLayout({children,showTeacherRegistration=true,...nav}:PublicNavProps & {children:ReactNode;showTeacherRegistration?:boolean}) { return <><SiteHeader {...nav}/>{children}<SiteFooter showTeacherRegistration={showTeacherRegistration}/></>; }

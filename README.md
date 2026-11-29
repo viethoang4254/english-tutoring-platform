@@ -11,7 +11,49 @@ in Sessions and Assignments through authorized Enrollment.
 This README describes onboarding and approved direction. It does not override
 [AGENTS.md](AGENTS.md) or the authoritative documents below.
 
-## Current Development Status
+## Running the consolidated Batch 1–6.2 application
+
+The main checkout contains the Student, Teacher and Admin dashboards, courses,
+enrollment and payments, scheduling, and Teacher and Student assignments through
+Batch 6.2. The assignment backend expects Flyway V17. See the
+[feature verification record](docs/FEATURE_STATUS.md) and the
+[controlled TEST startup and private document storage guide](docs/TEST_RUNTIME_UPGRADE.md).
+
+Build the backend from `backend/` with its Maven wrapper and JDK 17 or newer.
+With an already initialized V17 **local preview** database, start the resulting
+JAR directly. Set `PREVIEW_SPRING_CONFIG` to the absolute path of your protected
+local Spring properties file containing the loopback datasource, signing keys
+and browser origin for this preview. Keep credentials outside the checkout.
+
+```powershell
+.\mvnw.cmd -DskipTests package
+if ($LASTEXITCODE -ne 0) { throw 'Backend package failed' }
+if (-not (Test-Path -LiteralPath $env:PREVIEW_SPRING_CONFIG -PathType Leaf)) { throw 'Missing local preview settings' }
+$settingsUri = [Uri]::new((Resolve-Path -LiteralPath $env:PREVIEW_SPRING_CONFIG).Path).AbsoluteUri
+java -jar target/english-learning-backend-0.0.1-SNAPSHOT.jar "--spring.config.additional-location=$settingsUri" --server.address=127.0.0.1 --server.port=8081 --spring.flyway.enabled=false --spring.jpa.hibernate.ddl-auto=none --spring.sql.init.mode=never
+```
+
+From `frontend/` in a separate shell, use the repository's Node 24 version and
+lockfile. Set the API origin **before** building because Next.js embeds it in the
+browser bundle. Configure the backend to allow the exact frontend origin,
+`http://127.0.0.1:3004`. Use the same hostname in the browser.
+
+```powershell
+$env:NEXT_PUBLIC_API_ORIGIN = 'http://127.0.0.1:8081'
+npm ci
+if ($LASTEXITCODE -ne 0) { throw 'Frontend dependency installation failed' }
+npm run build -- --webpack
+if ($LASTEXITCODE -ne 0) { throw 'Frontend build failed' }
+npm run start -- --hostname 127.0.0.1 --port 3004
+```
+
+<details>
+<summary>Historical TASK-001–003 foundation notes and verification</summary>
+
+The following sections describe the original foundation. Use the Batch 6.2
+instructions above for current builds, security settings and startup.
+
+## Development status at the foundation milestone
 
 Completed technical foundations:
 
@@ -314,6 +356,8 @@ formulas, moderation and production operations remain open. Consult
 [TASK_BREAKDOWN.md](docs/TASK_BREAKDOWN.md) and
 [DATABASE_DESIGN.md](docs/DATABASE_DESIGN.md); do not infer policy from examples.
 
+
+</details>
 
 ## Documentation
 

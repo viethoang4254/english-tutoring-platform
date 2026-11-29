@@ -1,4 +1,5 @@
 """Bounded TASK-009 CI support. Never targets a developer or shared database."""
+from contextlib import contextmanager
 import base64
 from email import policy
 from email.parser import Parser
@@ -19,6 +20,9 @@ import urllib.request
 import xml.etree.ElementTree as ET
 
 REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / "tools/google-test"))
+from migration_inventory import inventory
+
 DB = "task009_profile_browser_ci"
 URL = f"jdbc:postgresql://127.0.0.1:15434/{DB}"
 
@@ -48,10 +52,93 @@ class CommandFailure(RuntimeError):
         self.exit_code = exit_code
 
 
-def run(args, *, data=None, cwd=None, timeout=120):
+def compiler_diagnostics(output):
+    # Emit only repository-known Java paths, numeric locations and fixed categories.
+    known = {str(p.relative_to(REPO)).replace("\\", "/") for p in (REPO / "backend/src").rglob("*.java")}
+    found = []
+    recognized = 0
+    unrecognized = 0
+    root_path = REPO.as_posix().rstrip("/") + "/"
+    output = re.sub(r"\x1b\[[0-9;]*m", "", output).replace("\\", "/")
+    pattern = r"^\[ERROR\][ \t]+(.+?\.java):(?:\[(\d+),(\d+)\]|(\d+):(?:(\d+):)?)[ \t]*(?:error: )?(.*)$"
+    for record in output.splitlines():
+        if not record.startswith("[ERROR]"):
+            continue
+        match = re.fullmatch(pattern, record)
+        if not match:
+            unrecognized += 1
+            continue
+        path, bracket_line, bracket_column, plain_line, plain_column, message = match.groups()
+        if path.startswith(root_path):
+            path = path[len(root_path):]
+        elif path.startswith("src/"):
+            path = "backend/" + path
+        line, column = bracket_line or plain_line, bracket_column or plain_column
+        category = next((value for prefix, value in (
+            ("cannot find symbol", "unresolved-symbol"),
+            ("incompatible types", "incompatible-types"),
+            ("reference to ", "ambiguous-reference"),
+            ("no suitable method", "method-signature"),
+            ("method ", "method-signature"),
+            ("package ", "package-resolution"),
+            ("illegal ", "syntax"),
+        ) if message.startswith(prefix)), "compiler-error")
+        if path in known and len(line) <= 7 and (not column or len(column) <= 7):
+            recognized += 1
+            item = {"file": path, "line": int(line), "column": int(column) if column else None, "category": category}
+            if item not in found:
+                found.append(item)
+        else:
+            unrecognized += 1
+    return found[:20], {"recognized_diagnostics": recognized,
+                       "unrecognized_error_records": unrecognized,
+                       "unique_locations": len(found), "emitted_locations": min(20, len(found))}
+
+
+def compiler_locations(output):
+    return compiler_diagnostics(output)[0]
+
+
+
+def maven_diagnostics(output):
+    """Classify fixed Maven markers only; never return arbitrary output text."""
+    clean = re.sub(r"\x1b\[[0-9;]*m", "", output)
+    phase = "unknown"
+    goals = re.findall(r"Failed to execute goal [^\r\n]*?:(compile|testCompile|test)\b", clean)
+    if goals:
+        phase = {"compile": "java-compilation", "testCompile": "test-compilation", "test": "surefire"}[goals[-1]]
+    category = next((category for marker, category in (
+        ("Could not resolve dependencies", "dependency-resolution"),
+        ("Non-resolvable parent POM", "dependency-resolution"),
+        ("could not be resolved", "dependency-or-plugin-resolution"),
+        ("Could not create the Java Virtual Machine", "jvm-startup"),
+        ("The forked VM terminated without properly saying goodbye", "forked-jvm-termination"),
+        ("No tests matching pattern", "test-discovery"),
+        ("No tests were executed", "test-discovery"),
+        ("There was an error in the forked process", "surefire-fork-error"),
+        ("There are test failures", "test-failures"),
+        ("COMPILATION ERROR", "compilation-error"),
+    ) if marker in clean), "unclassified-maven-failure")
+    if category in {"dependency-resolution", "dependency-or-plugin-resolution", "jvm-startup"}:
+        phase = category
+    locations, counts = compiler_diagnostics(clean)
+    return {"phase": phase, "category": category, "locations": locations, **counts}
+
+
+def run(args, *, data=None, cwd=None, timeout=120, compilation=False, maven_diagnostic=False):
     result = subprocess.run(args, input=data, text=True, capture_output=True, cwd=cwd, timeout=timeout)
     if result.returncode != 0:
-        raise CommandFailure(result.returncode)
+        failure = CommandFailure(result.returncode)
+        if compilation:
+            failure.locations, failure.diagnostic_counts = compiler_diagnostics(result.stdout + "\n" + result.stderr)
+        if maven_diagnostic:
+            try:
+                details = maven_diagnostics(result.stdout + "\n" + result.stderr)
+            except Exception:
+                details = {"phase": "unknown", "category": "diagnostics-unavailable"}
+            print(json.dumps({"event": "maven-failure", "exit_code": result.returncode,
+                              **details}), flush=True)
+        raise failure
     return result.stdout.strip()
 
 
@@ -78,7 +165,7 @@ def port_diagnostics(group, port):
     # Best effort: never emit raw subprocess output, exceptions, arguments or environments.
     try:
         result = {'group': group if group in {'category-persistence', 'category-http', 'course-persistence',
-                  'enrollment-persistence', 'receiving-persistence', 'payment-persistence', 'profile-browser'} else 'unknown',
+                  'google-persistence', 'enrollment-persistence', 'receiving-persistence', 'payment-persistence', 'profile-browser'} else 'unknown',
                   'stage': 'port-availability', 'event': 'socket-diagnostics', 'port': port,
                   'ephemeral_range': None, 'reserved_ports': None, 'sockets': [], 'containers': []}
         try:
@@ -153,7 +240,7 @@ def prepare():
             "APP_SECURITY_JWT_PUBLICKEY": (directory / "jwt-public.pem").as_uri(),
             "APP_SECURITY_BROWSER_LOCALHTTP": "true", "APP_SECURITY_BROWSER_ALLOWEDORIGINS": "http://127.0.0.1:3000",
             "SERVER_ADDRESS": "127.0.0.1", "SERVER_PORT": "8081",
-            "SPRING_FLYWAY_ENABLED": "true", "SPRING_FLYWAY_CLEANDISABLED": "true", "SPRING_FLYWAY_TARGET": "11",
+            "SPRING_FLYWAY_ENABLED": "true", "SPRING_FLYWAY_CLEANDISABLED": "true", "SPRING_FLYWAY_TARGET": "17",
             "SPRING_JPA_HIBERNATE_DDLAUTO": "validate", "SPRING_SQL_INIT_MODE": "never",
             "NEXT_PUBLIC_API_ORIGIN": "http://127.0.0.1:8081",
             "MAVEN_OPTS": "-Xms64m -Xmx256m -XX:MaxMetaspaceSize=192m"})
@@ -206,26 +293,64 @@ def smtp_check():
 
 def maven(arguments):
     resources()
-    run(["bash", "mvnw", "-B", *arguments], cwd=REPO / "backend", timeout=600)
+    run(["bash", "mvnw", "-B", *arguments], cwd=REPO / "backend", timeout=600,
+        compilation="test-compile" in arguments, maven_diagnostic=True)
+
+
+SMTP_STAGES = {"test-compilation", "dependency-classpath", "mockito-agent-resolution",
+               "smtp-test-execution", "surefire-report-validation"}
+
+
+@contextmanager
+def smtp_stage(name):
+    require(name in SMTP_STAGES, "Invalid diagnostic stage")
+    print(json.dumps({"stage": name, "event": "start"}), flush=True)
+    try:
+        yield
+    except Exception as error:
+        category = ("command-failed" if isinstance(error, CommandFailure) else
+                    "timeout" if isinstance(error, subprocess.TimeoutExpired) else
+                    "resource-limit" if isinstance(error, ResourceFailure) else
+                    "missing-file" if isinstance(error, FileNotFoundError) else "validation-failed")
+        item = {"stage": name, "event": "failure", "category": category}
+        if isinstance(error, CommandFailure):
+            item["exit_code"] = error.exit_code
+        print(json.dumps(item), flush=True)
+        if name == "test-compilation" and isinstance(error, CommandFailure):
+            locations = getattr(error, "locations", [])
+            print(json.dumps({"stage": name, "event": "compiler-summary",
+                              **getattr(error, "diagnostic_counts", {"recognized_diagnostics": 0, "unrecognized_error_records": 0, "unique_locations": 0, "emitted_locations": 0}),
+                              "category": "source-diagnostics" if locations else "no-recognized-source-diagnostics"}), flush=True)
+            for location in locations:
+                print(json.dumps({"stage": name, "event": "compiler-location", **location}), flush=True)
+        raise
+    else:
+        print(json.dumps({"stage": name, "event": "completion"}), flush=True)
 
 
 def smtp_test():
-    maven(["test-compile", "dependency:build-classpath", "-Dmdep.includeScope=test",
-           "-Dmdep.outputFile=" + str(root() / "classpath")])
-    agent = [p for p in (root() / "classpath").read_text().split(os.pathsep) if Path(p).name.startswith("mockito-core-")]
-    require(len(agent) == 1, "Expected one resolved Mockito agent")
-    jvm = "-Xms128m -Xmx512m -XX:MaxMetaspaceSize=256m -XX:ReservedCodeCacheSize=128m -javaagent:" + agent[0]
+    with smtp_stage("test-compilation"):
+        maven(["test-compile"])
+    with smtp_stage("dependency-classpath"):
+        maven(["dependency:build-classpath", "-Dmdep.includeScope=test",
+               "-Dmdep.outputFile=" + str(root() / "classpath")])
+    with smtp_stage("mockito-agent-resolution"):
+        agent = [p for p in (root() / "classpath").read_text().split(os.pathsep) if Path(p).name.startswith("mockito-core-")]
+        require(len(agent) == 1, "Expected one resolved Mockito agent")
+        jvm = "-Xms128m -Xmx512m -XX:MaxMetaspaceSize=256m -XX:ReservedCodeCacheSize=128m -javaagent:" + agent[0]
     try:
-        maven(["-DlocalResetSmtp=true", "-Dtest=LocalResetSmtpTests", "-DforkCount=1", "-DreuseForks=true",
-               "-Djunit.jupiter.execution.parallel.enabled=false", "-DargLine=" + jvm, "test"])
+        with smtp_stage("smtp-test-execution"):
+            maven(["-DlocalResetSmtp=true", "-Dtest=LocalResetSmtpTests", "-DforkCount=1", "-DreuseForks=true",
+                   "-Djunit.jupiter.execution.parallel.enabled=false", "-DargLine=" + jvm, "test"])
     finally:
-        report = REPO / "backend/target/surefire-reports/TEST-com.englishlearning.features.auth.service.LocalResetSmtpTests.xml"
-        require(report.exists(), "SMTP test report missing")
-        suite = ET.parse(report).getroot()
-        counts = {k: int(suite.attrib[k]) for k in ("tests", "failures", "errors", "skipped")}
-        counts["passed"] = counts["tests"] - counts["failures"] - counts["errors"] - counts["skipped"]
-        print("SMTP: " + json.dumps(counts))
-        require(counts["passed"] == 1 and counts["tests"] == 1, "SMTP acceptance did not pass")
+        with smtp_stage("surefire-report-validation"):
+            report = REPO / "backend/target/surefire-reports/TEST-com.englishlearning.features.auth.service.LocalResetSmtpTests.xml"
+            require(report.exists(), "SMTP test report missing")
+            suite = ET.parse(report).getroot()
+            counts = {k: int(suite.attrib[k]) for k in ("tests", "failures", "errors", "skipped")}
+            counts["passed"] = counts["tests"] - counts["failures"] - counts["errors"] - counts["skipped"]
+            print("SMTP: " + json.dumps(counts))
+            require(counts["passed"] == 1 and counts["tests"] == 1, "SMTP acceptance did not pass")
 
 
 def container():
@@ -274,6 +399,10 @@ def start_backend():
     maven(["-DskipTests", "package"])
     jars = list((REPO / "backend/target").glob("english-learning-backend-*.jar"))
     require(len(jars) == 1, "Expected one executable backend JAR")
+    # Only this disposable, identity-checked CI database may run the controlled V17 SQL.
+    controlled_dir = root() / "approved-migrations"
+    migrations = inventory(jars[0], stage_v17=controlled_dir)
+    os.environ["SPRING_FLYWAY_LOCATIONS"] = f"classpath:db/migration,filesystem:{controlled_dir}"
     # Extend only the browser JVM classpath; the production JAR contains no test adapter.
     adapter = Path("com/englishlearning/features/course/BrowserCourseCoverStorage.class")
     extra = root() / "browser-test-classes"
@@ -287,10 +416,11 @@ def start_backend():
         with urllib.request.urlopen("http://127.0.0.1:8081/api/v1/auth/csrf", timeout=3) as response:
             require(response.status == 200 and bool(json.load(response).get("token")), "Backend not ready")
     wait_for(ready)
-    require(sql("SELECT string_agg(version,',' ORDER BY installed_rank) FROM flyway_schema_history WHERE success") == "1,2,3,4,5,6,7,8,9,10,11", "Unexpected migration history")
-    require(sql("SELECT count(*) FROM flyway_schema_history") == "11", "Unexpected migration entry")
-    require(sql("SELECT count(*) FROM pg_tables WHERE schemaname='public' AND tablename<>'flyway_schema_history'") == "26", "Unexpected table count")
-    print("Isolated backend ready; V1-V11 and 26 application tables verified")
+    history = sql("SELECT version,script,checksum,success FROM flyway_schema_history ORDER BY installed_rank")
+    expected = [f"{i}|{name}|{crc}|t" for i, (name, crc) in enumerate(migrations.items(), 1)]
+    require(history.splitlines() == expected, "Unexpected migration history or checksum")
+    require(sql("SELECT count(*) FROM pg_tables WHERE schemaname='public' AND tablename<>'flyway_schema_history'") == "34", "Unexpected table count")
+    print("Isolated backend ready; V1-V17 checksums and 34 application tables verified")
 
 
 def fixture():
@@ -414,7 +544,7 @@ if __name__ == "__main__":
         elif action == "resources": resources()
         elif action == "cleanup": cleanup()
         else: raise RuntimeError("Unknown CI action")
-    except Exception:
+    except Exception as error:
         # Subprocess errors and SMTP diagnostics can contain credential material.
         print("TASK-009 CI step failed; sensitive diagnostics withheld", file=sys.stderr)
-        sys.exit(1)
+        sys.exit(error.exit_code if isinstance(error, CommandFailure) and 0 < error.exit_code < 256 else 1)

@@ -1,0 +1,101 @@
+.learning {
+  display: grid;
+  gap: clamp(16px, 2vw, 24px);
+  min-width: 0;
+  color: var(--ui-ink);
+  overflow-wrap: anywhere;
+}
+.learning [role="tabpanel"]:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 4px; }
+.masthead { overflow: hidden; background: white; border: 1px solid #d5e3dd; border-radius: 16px; }
+.heading {
+  display: flex; justify-content: space-between; align-items: center; gap: 24px;
+  padding: clamp(20px, 2.35vw, 34px);
+  color: white; background: linear-gradient(110deg, #114d3e, #166850);
+}
+.identity { min-width: 0; }
+.meta, .category, .badge, .teacher, .facts dt, .tabs button, .agenda h2, .dateControls, .dateControls div {
+  display: flex; align-items: center;
+}
+.meta { flex-wrap: wrap; gap: 8px 14px; }
+.category { gap: 7px; font-size: .82rem; font-weight: 650; color: #deefe8; }
+.category svg, .facts svg, .teacher svg { width: 16px; height: 16px; flex: none; }
+.badge { gap: 7px; width: fit-content; padding: 3px 10px; border-radius: 20px; color: #124830; background: #d2f3dc; font-size: .76rem; font-weight: 700; }
+.badge::before { content: ""; border-radius: 50%; width: 6px; height: 6px; background: currentColor; }
+.badge[data-status="PENDING"] { background: #fff0cf; color: #6d4802; }
+.badge[data-status="CANCELLED"] { background: #e3e8e6; color: #485650; }
+.heading h1 { margin: 10px 0 8px; font-size: clamp(1.35rem, 2vw, 1.78rem); line-height: 1.2; font-weight: 700; letter-spacing: -.035em; color: white; text-wrap: pretty; }
+.teacher { flex-wrap: wrap; gap: 5px; margin: 0; color: #d0e8dc; font-size: .87rem; }
+.teacher svg { margin-right: 2px; }
+.teacher strong { font-weight: 600; color: white; }
+.facts { flex: none; display: grid; gap: 11px; margin: 0; padding-left: 22px; border-left: 1px solid #ffffff40; }
+.facts > div { display: grid; grid-template-columns: auto auto; gap: 14px; align-items: baseline; }
+.facts dt { gap: 8px; color: #d0e8dc; font-size: .81rem; }
+.facts dd { margin: 0; color: white; font-size: .9rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+.tabs { display: flex; gap: 10px; padding: 0 clamp(12px, 2vw, 28px); }
+.tabs button {
+  position: relative; justify-content: center; gap: 8px; min-height: 52px; margin: 0; padding: 8px 16px;
+  background: transparent; border: 0; border-radius: 0; color: #566760; font: inherit; font-size: .92rem; font-weight: 600; cursor: pointer;
+}
+.tabs button svg { flex: none; width: 18px; height: 18px; }
+.tabs button::after { content: ""; position: absolute; inset: auto 9px 0; height: 3px; border-radius: 4px 4px 0 0; background: transparent; }
+.tabs button:hover { color: var(--ui-accent-hover); background: #f2f8f5; }
+.tabs button[aria-selected="true"] { color: #0a654d; background: #f1f8f4; }
+.tabs button[aria-selected="true"]::after { background: #157359; }
+.tabs button:focus-visible, .dateControls button:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: -4px; }
+.sections { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(310px, 1fr); align-items: start; gap: 18px; }
+.curriculum { display: grid; min-width: 0; gap: 18px; }
+.card, .locked { min-width: 0; background: white; border: 1px solid var(--ui-border); border-radius: 14px; padding: clamp(16px, 2vw, 26px); }
+.card h2, .locked h2 { margin: 0 0 12px; font-size: clamp(1.09rem, 1.5vw, 1.28rem); line-height: 1.3; color: #183d32; }
+.card p, .locked p { margin: 4px 0; color: #4e5f58; font-size: .94rem; white-space: pre-line; line-height: 1.6; }
+.overview > p { max-width: 72ch; }
+.goal { display: flex; align-items: flex-start; gap: 12px; margin-top: 18px; padding: 13px 15px; background: #eff7f1; border-radius: 9px; }
+.goal > svg { flex: none; margin-top: 2px; color: #167055; }
+.goal h3 { font-size: .92rem; margin: 0 0 3px; color: #174a35; }
+.goal p { font-size: .89rem; margin: 0; }
+.roadmap h3 { font-size: 1rem; margin: 16px 0 7px; }
+.roadmap details { border-color: #e4ebe7; }
+.roadmap summary { font-weight: 550; font-size: .93rem; }
+.agenda h2 { gap: 9px; }
+.agenda h2 svg { color: var(--ui-accent-hover); }
+.dateControls { justify-content: space-between; gap: 8px; background: #f1f6f3; padding: 2px 5px 2px 12px; border-radius: 8px; }
+.dateControls strong { font-size: .89rem; text-transform: capitalize; color: #284d3d; }
+.dateControls div { gap: 2px; }
+.dateControls button { display: grid; place-items: center; min-width: 44px; height: 44px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: #207258; cursor: pointer; }
+.dateControls button:hover { background: #e0ede5; }
+.sessions { margin: 0; padding: 0; list-style: none; }
+.sessions li { display: grid; grid-template-columns: 43px minmax(0,1fr); align-items: start; gap: 12px; padding: 17px 0; }
+.sessions li + li { border-top: 1px solid #e1eae4; }
+.dateTile { display: grid; text-align: center; overflow: hidden; line-height: 1.15; border: 1px solid #ccdfd5; border-radius: 8px; }
+.dateTile span { padding: 4px 2px; color: #285d45; background: #e5f2e9; font-size: .7rem; font-weight: 700; }
+.dateTile strong { padding: 4px 2px 6px; font-size: 1.18rem; color: #1b4e37; font-variant-numeric: tabular-nums; }
+.number { color: #42735b; font-size: .76rem; font-weight: 650; }
+.sessionInfo h3 { margin: 1px 0 3px; font-size: 1rem; line-height: 1.35; }
+.sessionInfo p { font-size: .85rem; margin: 0; }
+.sessionInfo button { min-height: 44px; padding: 6px 13px; margin-top: 7px; font-size: .84rem; }
+.agenda .timezone { margin: 0; color: var(--ui-muted); font-size: .78rem; }
+.locked { display: flex; align-items: flex-start; gap: 14px; }
+.locked > svg { color: var(--ui-accent-hover); flex: none; }
+.locked h2 { margin-bottom: 4px; }
+@media (max-width: 1100px) and (min-width: 901px), (max-width: 760px) {
+  .sections { grid-template-columns: 1fr; }
+}
+@media (max-width: 800px) {
+  .heading { flex-wrap: wrap; gap: 16px; }
+  .facts { display: flex; flex-wrap: wrap; gap: 10px 22px; padding: 10px 0 0; border: 0; border-top: 1px solid #ffffff40; width: 100%; }
+  .facts > div { gap: 6px; }
+}
+@media (max-width: 600px) {
+  .masthead { border-radius: 12px; }
+  .heading { padding: 17px; gap: 12px; }
+  .heading h1 { margin: 8px 0; }
+  .facts { gap: 12px 20px; }
+  .facts > div { display: block; }
+  .facts dt { gap: 5px; font-size: .74rem; }
+  .facts svg { width: 13px; height: 13px; }
+  .facts dd { margin-top: 2px; font-size: .84rem; }
+  .tabs { display: grid; grid-template-columns: 1fr 1fr 1.7fr; gap: 0; padding: 0 2px; }
+  .tabs button { padding: 7px 4px; gap: 5px; font-size: .82rem; line-height: 1.22; min-height: 48px; }
+  .tabs button svg { width: 15px; height: 15px; }
+  .sections, .curriculum { gap: 13px; }
+  .card, .locked { border-radius: 12px; }
+}

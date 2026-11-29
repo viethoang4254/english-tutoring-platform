@@ -1,5 +1,5 @@
 import {expect, test} from '@playwright/test';
-import {api, fixture, mutation, register} from '../support/live-fixtures';
+import {api, fixture, mutation, register, expectTeacherDecision, adminMutation} from '../support/live-fixtures';
 import {teacherPanel} from '../support/teacher-navigation';
 
 type Item = {sessionId:string;courseId:string;courseTitle:string;sessionNumber:number;sessionTitle:string|null;
@@ -23,9 +23,9 @@ test('live populated Calendar ownership, boundaries and Dashboard', async ({page
     for (const [index, account, decision] of [[1,owner,'approve'],[2,other,'approve'],[3,rejected,'reject']] as const) {
       const onboarding = await clients[index].get(api+'/teacher/onboarding',{headers:account.headers});
       expect(onboarding.status()).toBe(200);
-      const result = await clients[0].post(`${api}/admin/teacher-applications/${(await onboarding.json()).applicationId}/${decision}`,
-        {headers:adminHeaders,...(decision==='reject'?{data:{reason:'CI rejection'}}:{})});
-      expect(result.status()).toBe(204);
+      const result = await adminMutation(clients[0], `/admin/teacher-applications/${(await onboarding.json()).applicationId}/${decision}`,
+        adminHeaders, decision==='reject'?{reason:'CI rejection'}:undefined);
+      await expectTeacherDecision(result);
     }
     stage('calendar-fixtures');
     const seeded = JSON.parse(fixture('calendar-fixture',{owner:owner.id,other:other.id}));
@@ -102,13 +102,13 @@ test('live populated Calendar ownership, boundaries and Dashboard', async ({page
     await expect(calendar.getByLabel('Lịch tuần',{exact:true})).toBeVisible();
     await expect(calendar.getByText('CI Calendar A',{exact:true}).first()).toBeVisible();
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-    const nav=page.locator('#dashboard-navigation');await nav.evaluate(e=>e.dataset.calendarTest='mounted');
+    const nav=page.locator('[data-dashboard-layout] > aside nav');await nav.evaluate(e=>e.dataset.calendarTest='mounted');
     stage('calendar-navigation');
     await calendar.getByRole('link',{name:'Xem và quản lý buổi học'}).first().click();
     await expect(page).toHaveURL(`http://127.0.0.1:3000/teacher/courses/${seeded.ownerCourse}?section=sessions`);
     const sessions=page.getByRole('region',{name:'Lịch và buổi học',exact:true});
     await expect(sessions).toBeVisible();
-    await sessions.getByRole('button',{name:'Tải lại lịch và buổi học',exact:true}).click();
+    await expect(sessions.getByRole('heading',{name:'Danh sách buổi học',exact:true})).toBeVisible();
     await expect(page.getByText('Buổi 1: CI Topic 1',{exact:true}).first()).toBeVisible();
     await page.getByRole('button',{name:'Xem buổi 1',exact:true}).click();
     await expect(page.getByRole('heading',{name:'Chi tiết buổi 1',exact:true})).toBeVisible();

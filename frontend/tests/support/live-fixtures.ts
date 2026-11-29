@@ -1,4 +1,4 @@
-import {expect, type APIRequestContext} from '@playwright/test';
+import {expect, test, type APIResponse, type APIRequestContext} from '@playwright/test';
 import {execFileSync} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import path from 'node:path';
@@ -36,4 +36,32 @@ export async function register(request: APIRequestContext, teacher: boolean) {
   const me = await request.get(api + '/users/me', {headers});
   expect(me.status()).toBe(200);
   return {...account, token, headers, id: (await me.json()).id as string};
+}
+
+// Only status and fixed API codes reach the sanitized reporter; never response messages.
+export async function expectTeacherDecision(response: APIResponse) {
+  const status = response.status();
+  test.info().annotations.push({type:'task009-decision-status', description:String(status)});
+  if (status !== 204) {
+    const codes = new Set(['ACCESS_DENIED', 'AUTHENTICATION_REQUIRED', 'INVALID_REQUEST',
+      'APPLICATION_NOT_FOUND', 'APPLICATION_ALREADY_REVIEWED', 'TEACHER_PROFILE_CONFLICT',
+      'APPLICATION_NOT_REVIEWABLE', 'INTERNAL_ERROR']);
+    let code = 'UNCLASSIFIED';
+    try { const body = await response.json(); if (codes.has(body?.code)) code = body.code; } catch { /* Non-JSON responses remain unclassified. */ }
+    const denial = response.headers()['x-admin-denial'];
+    if (denial === 'csrf') code = 'CSRF_REJECTED';
+    else if (denial === 'authorization') code = 'ADMIN_AUTHORIZATION_REJECTED';
+    test.info().annotations.push({type:'task009-decision-code', description:code});
+  }
+  expect(status).toBe(204);
+}
+
+export async function adminMutation(request: APIRequestContext, route: string, headers: {Authorization:string}, data?: object) {
+  const csrf = await request.get(api + '/admin/csrf', {headers});
+  expect(csrf.status()).toBe(200);
+  const token = (await csrf.json()).token;
+  expect(typeof token === 'string' && token.length > 0).toBe(true);
+  const cookies = (await request.storageState()).cookies;
+  expect(cookies.some(c => c.name === 'ADMIN-XSRF-TOKEN' && c.path === '/api/v1/admin' && c.httpOnly)).toBe(true);
+  return request.post(api + route, {headers: {...headers, 'X-XSRF-TOKEN':token}, ...(data === undefined ? {} : {data})});
 }

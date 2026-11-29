@@ -148,7 +148,7 @@ Students can:
 
 Each User has exactly one role: STUDENT, TEACHER or ADMIN. Student and Teacher registration
 are separate; V1 has no Student-to-Teacher promotion. Teacher business authority requires
-TEACHER role, verified email, an unlocked account and approved onboarding. Application
+TEACHER role, an unlocked account and approved onboarding. Teacher approval permits password login without verifying mailbox ownership. Application
 snapshots/history are retained, with at most one PENDING application per Teacher; the
 current public TeacherProfile is created after approval and does not rewrite application
 snapshots.

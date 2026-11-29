@@ -7,6 +7,10 @@ export type Enrollment = {
 };
 export type EnrollmentPage = { items: Enrollment[]; page: number; size: number; hasNext: boolean };
 export const statusLabel = { PENDING: "Chờ thanh toán", ACTIVE: "Đang tham gia", COMPLETED: "Đã hoàn thành", CANCELLED: "Đã hủy" };
+export const enrollmentStatuses = ["PENDING", "ACTIVE", "COMPLETED", "CANCELLED"] as const;
+export function enrollmentFilter(value: string | null) {
+  return enrollmentStatuses.find(status => status === value) ?? null;
+}
 export function remainingSeconds(row: Enrollment, now: number) {
   if (row.status !== "PENDING" || row.reservationExpired || !row.seatReservedUntil) return 0;
   return Math.max(0, Math.ceil((Date.parse(row.seatReservedUntil) - now) / 1000));

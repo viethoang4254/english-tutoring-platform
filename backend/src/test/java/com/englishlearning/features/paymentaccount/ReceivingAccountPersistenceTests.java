@@ -43,7 +43,9 @@ class ReceivingAccountPersistenceTests {
         assertEquals(7,count("SELECT count(*) FROM flyway_schema_history WHERE success"));
         var v8=Flyway.configure().dataSource(url,user,password).target("8").cleanDisabled(true).load();assertEquals(1,v8.migrate().migrationsExecuted);v8.validate();
         assertEquals(8,count("SELECT count(*) FROM flyway_schema_history WHERE success"));
-        assertEquals(3,Flyway.configure().dataSource(url,user,password).cleanDisabled(true).load().migrate().migrationsExecuted);
+        var current=Flyway.configure().dataSource(url,user,password).target("16").cleanDisabled(true).load();
+        assertEquals(8,current.migrate().migrationsExecuted);
+        current.validate();
         var props=new HashMap<String,Object>();props.put("spring.datasource.url",url);props.put("spring.datasource.username",user);props.put("spring.datasource.password",password);
         props.put("spring.flyway.enabled",false);props.put("spring.jpa.hibernate.ddl-auto","validate");props.put("spring.sql.init.mode","never");
         props.put("spring.datasource.hikari.maximum-pool-size",4);props.put("spring.datasource.hikari.connection-init-sql","SET lock_timeout TO '5s'");
@@ -140,6 +142,73 @@ class ReceivingAccountPersistenceTests {
         assertThrows(SQLException.class,()->sql("UPDATE teacher_payment_accounts SET rejection_reason='Changed' WHERE id="+next));
         assertThrows(SQLException.class,()->sql("UPDATE teacher_payment_accounts SET review_status='PENDING',reviewed_by=NULL,reviewed_at=NULL,rejection_reason=NULL WHERE id="+next));
     }
+    @Test void correctionCreatesANewPendingSnapshotAndRetainsOriginalReview()throws Exception {
+        long active=pendingAccount();
+        reviews.review(2,active,true,null);
+        long rejected=pendingAccount();
+        reviews.review(2,rejected,false,"The holder name needs correction");
+        var audit=reviews.detail(2,rejected);
+        assertEquals(audit.rejectionReason(),service.detail(1,rejected).rejectionReason());
+
+        String key=UUID.randomUUID().toString();
+        var result=service.resubmit(1,rejected,"970436","Corrected Holder","0098765432",key,null);
+        long replacement=result.account().id().value();
+        assertTrue(result.created());
+        assertNotEquals(rejected,replacement);
+        assertEquals("PENDING",result.account().reviewStatus());
+        assertEquals("INACTIVE",result.account().selectionStatus());
+        assertEquals("Corrected Holder",result.account().holderName());
+        assertEquals("0098765432",service.detail(1,replacement).accountNumber());
+        assertArrayEquals(service.image(2,rejected,true),service.image(1,replacement,false));
+        assertEquals(List.of(replacement),reviews.pending(2,0,20).items().stream().map(item->item.id().value()).toList());
+        assertEquals(audit,reviews.detail(2,rejected));
+
+        var retry=service.resubmit(1,rejected,"970436","Corrected Holder","0098765432",key,null);
+        assertFalse(retry.created());
+        assertEquals(replacement,retry.account().id().value());
+        assertThrows(ReceivingFailure.class,()->submit(1,UUID.randomUUID().toString()));
+        assertEquals("ACTIVE",service.detail(1,active).selectionStatus());
+        assertEquals(1,activeCount());
+        assertEquals(100,count("SELECT teacher_payment_account_id FROM payments WHERE id=100"));
+    }
+    @Test void withdrawalHidesOnlyTheRejectedSnapshotAndAllowsAFreshSubmission()throws Exception {
+        long older=pendingAccount();
+        reviews.review(2,older,false,"Earlier application");
+        long rejected=pendingAccount();
+        reviews.review(2,rejected,false,"The QR image is unclear");
+        var audit=reviews.detail(2,rejected);
+        byte[] evidence=service.image(2,rejected,true);
+        service.withdraw(1,rejected);
+        assertFalse(service.list(1,0,20).items().stream().anyMatch(item->
+            item.id().value()==rejected || item.id().value()==older));
+        assertEquals(audit,reviews.detail(2,rejected));
+        assertArrayEquals(evidence,service.image(2,rejected,true));
+        assertEquals(Set.of(older,rejected),reviews.list(2,0,20,"REJECTED").items().stream().map(item->item.id().value())
+            .collect(java.util.stream.Collectors.toSet()));
+        assertThrows(ReceivingFailure.class,()->service.resubmit(1,rejected,"970436","Holder","00123",UUID.randomUUID().toString(),null));
+
+        long fresh=pendingAccount();
+        assertNotEquals(rejected,fresh);
+        assertEquals(fresh,reviews.pending(2,0,20).items().get(0).id().value());
+        assertEquals(1,count("SELECT count(*) FROM teacher_payment_accounts WHERE id="+rejected));
+        assertEquals(100,count("SELECT teacher_payment_account_id FROM payments WHERE id=100"));
+    }
+    @Test void pendingApprovedAndOtherOwnersAreProtectedFromRejectedOnlyActions()throws Exception {
+        long id=pendingAccount();
+        for(String expected:List.of("PENDING","APPROVED")) {
+            if(expected.equals("APPROVED"))reviews.review(2,id,true,null);
+            assertThrows(ReceivingFailure.class,()->service.withdraw(1,id));
+            assertThrows(ReceivingFailure.class,()->service.resubmit(1,id,"970436","Holder","00123",UUID.randomUUID().toString(),ReceivingImageTests.png()));
+            assertEquals(expected,service.detail(1,id).reviewStatus());
+        }
+        long rejected=pendingAccount();
+        reviews.review(2,rejected,false,"Please correct the QR");
+        assertEquals(ReceivingFailure.Reason.MISSING,assertThrows(ReceivingFailure.class,()->service.withdraw(6,rejected)).reason());
+        assertEquals(ReceivingFailure.Reason.MISSING,assertThrows(ReceivingFailure.class,
+            ()->service.resubmit(6,rejected,"970436","Holder","00123",UUID.randomUUID().toString(),null)).reason());
+        assertEquals("Please correct the QR",service.detail(1,rejected).rejectionReason());
+        assertEquals(1,activeCount());
+    }
     @Test void invalidReasonsAndDuplicateDecisionsLeaveStateUnchanged()throws Exception {
         long id=pendingAccount();
         for(String reason:new String[]{null," ","x".repeat(2001),"bad\nreason"})
@@ -205,6 +274,10 @@ class ReceivingAccountPersistenceTests {
         var page=reviews.pending(2,0,1);assertEquals(1,page.items().size());assertTrue(page.hasNext());assertEquals(first,page.items().get(0).id().value());
         assertEquals(other,reviews.pending(2,1,1).items().get(0).id().value());assertFalse(reviews.pending(2,1,1).hasNext());
         reviews.review(2,first,true,null);assertEquals(1,reviews.pending(2,0,20).items().size());
+        assertEquals(first,reviews.list(2,0,20,"APPROVED").items().get(0).id().value());
+        assertTrue(reviews.list(2,0,20,"REJECTED").items().isEmpty());
+        reviews.review(2,other,false,"Review rejected");assertEquals(other,reviews.list(2,0,20,"REJECTED").items().get(0).id().value());
+        assertTrue(reviews.pending(2,0,20).items().isEmpty());
         assertThrows(ReceivingFailure.class,()->reviews.pending(2,0,101));assertThrows(ReceivingFailure.class,()->reviews.pending(2,-1,20));
         assertEquals(ReceivingFailure.Reason.ALREADY_REVIEWED,assertThrows(ReceivingFailure.class,()->reviews.review(2,100,true,null)).reason());
     }
@@ -228,7 +301,7 @@ class ReceivingAccountPersistenceTests {
             assertEquals("APPROVED",detail.account().reviewStatus());assertEquals("ACTIVE",detail.account().selectionStatus());
             assertEquals(winner,detail.reviewedBy().value());assertNotNull(detail.reviewedAt());assertNull(detail.rejectionReason());
             assertEquals(1,activeCount());assertEquals(0,count("SELECT count(*) FROM teacher_payment_accounts WHERE review_status='PENDING'"));
-            assertEquals(submitted.accountNumber(),detail.account().accountNumber());assertEquals(submitted.holderName(),detail.account().holderName());
+            assertEquals("****5678",detail.account().accountNumber());assertEquals(submitted.accountNumber(),service.detail(1,id).accountNumber());assertEquals(submitted.holderName(),detail.account().holderName());
             assertEquals(evidence,text("SELECT qr_object||'|'||qr_sha256 FROM teacher_payment_accounts WHERE id="+id));
             assertEquals(1,objects.size());assertArrayEquals(QrImage.sanitize(ReceivingImageTests.png()),service.image(1,id,false));
         } finally {go.countDown();pool.shutdownNow();assertTrue(pool.awaitTermination(10,TimeUnit.SECONDS));}
@@ -250,12 +323,12 @@ class ReceivingAccountPersistenceTests {
             // Both serial outcomes are valid: preflight conflicts, or a new pending row follows approval.
             assertEquals(next==0?0:1,count("SELECT count(*) FROM teacher_payment_accounts WHERE teacher_id=1 AND review_status='PENDING'"));
             assertEquals(next==0?1:2,objects.size());assertEquals(next==0?2:3,count("SELECT count(*) FROM teacher_payment_accounts"));
-            assertEquals(original.accountNumber(),approved.account().accountNumber());assertEquals(original.holderName(),approved.account().holderName());
+            assertEquals("****5678",approved.account().accountNumber());assertEquals(original.accountNumber(),service.detail(1,id).accountNumber());assertEquals(original.holderName(),approved.account().holderName());
             assertEquals(evidence,text("SELECT qr_object||'|'||qr_sha256 FROM teacher_payment_accounts WHERE id="+id));
             assertArrayEquals(QrImage.sanitize(ReceivingImageTests.png()),service.image(1,id,false));
             if(next!=0) {
                 var pending=reviews.detail(2,next);assertEquals("PENDING",pending.account().reviewStatus());assertEquals("INACTIVE",pending.account().selectionStatus());
-                assertEquals("Next Holder",pending.account().holderName());assertEquals("0098765432",pending.account().accountNumber());assertNull(pending.reviewedBy());assertNull(pending.reviewedAt());
+                assertEquals("Next Holder",pending.account().holderName());assertEquals("****5432",pending.account().accountNumber());assertEquals("0098765432",service.detail(1,next).accountNumber());assertNull(pending.reviewedBy());assertNull(pending.reviewedAt());
                 assertNotEquals(evidence,text("SELECT qr_object||'|'||qr_sha256 FROM teacher_payment_accounts WHERE id="+next));
                 assertArrayEquals(QrImage.sanitize(ReceivingImageTests.png()),service.image(1,next,false));
             }

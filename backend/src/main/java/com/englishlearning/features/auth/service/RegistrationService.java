@@ -39,12 +39,16 @@ public class RegistrationService {
         transaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
     }
     public void register(String email, String password, String fullName, String username, String phone) {
+        register(null, email, password, fullName, username, phone);
+    }
+    public void register(Long admin, String email, String password, String fullName, String username, String phone) {
         String handle = com.englishlearning.features.auth.security.StudentRegistrationInput.username(username);
         String mobile = com.englishlearning.features.auth.security.StudentRegistrationInput.phone(phone);
         PasswordInput.validate(password);
         String canonical = canonical(email);
         String hash = passwords.encode(password);
         committed(() -> {
+            requireProvisioningAdmin(admin);
             Instant now = now();
             users.createStudent(canonical, hash, fullName, handle, mobile, now)
                     .orElseThrow(() -> failure(VerificationFailure.Reason.CONFLICT));
@@ -53,10 +57,15 @@ public class RegistrationService {
     }
     public void registerTeacher(String email, String password, String fullName,
             String specialization, String teachingExperience, String introduction) {
+        registerTeacher(null, email, password, fullName, specialization, teachingExperience, introduction);
+    }
+    public void registerTeacher(Long admin, String email, String password, String fullName,
+            String specialization, String teachingExperience, String introduction) {
         PasswordInput.validate(password);
         String canonical = canonical(email);
         String hash = passwords.encode(password);
         Delivery delivery = committed(() -> {
+            requireProvisioningAdmin(admin);
             Instant now = now();
             Long id = users.createTeacher(canonical, hash, fullName, now)
                     .orElseThrow(() -> failure(VerificationFailure.Reason.CONFLICT));
@@ -67,21 +76,41 @@ public class RegistrationService {
         deliver(delivery);
     }
     public void verify(String token) {
-        final String hash;
-        try { hash = tokens.hash(token); }
+        final String initialHash, changeHash;
+        try { initialHash = tokens.hash(token); changeHash = tokens.emailChangeHash(token); }
         catch (IllegalArgumentException invalid) { throw failure(VerificationFailure.Reason.INVALID); }
         committed(() -> {
-            Long id = credentials.findUserId(hash).orElseThrow(() -> failure(VerificationFailure.Reason.INVALID));
+            Long id = credentials.findUserId(initialHash, changeHash).orElseThrow(() -> failure(VerificationFailure.Reason.INVALID));
             // All verification/resend mutations serialize on User before reading mutable credential state.
             var user = users.lockById(id).orElseThrow(() -> failure(VerificationFailure.Reason.INVALID));
-            var credential = credentials.findBySecretHash(hash).orElseThrow(() -> failure(VerificationFailure.Reason.INVALID));
+            var credential = credentials.findForVerification(id, initialHash, changeHash).orElseThrow(() -> failure(VerificationFailure.Reason.INVALID));
             Instant now = now();
-            if (user.locked() || user.emailVerified() || !credential.usable(user.email(), now)) {
+            if (user.locked()) throw failure(VerificationFailure.Reason.INVALID);
+            if (credential.isEmailChange()) {
+                if (!credential.usableChange(now) || user.email().equals(credential.targetEmail()))
+                    throw failure(VerificationFailure.Reason.INVALID);
+                users.changeVerifiedEmail(id, credential.targetEmail(), now);
+            } else if (!user.emailVerified() && credential.usable(user.email(), now)) {
+                users.verifyEmail(id, now);
+            } else {
                 throw failure(VerificationFailure.Reason.INVALID);
             }
             credential.consume(now);
-            users.verifyEmail(id, now);
             return null;
+        });
+    }
+    // Admin profile edits already hold the target User lock until commit.
+    @org.springframework.transaction.annotation.Transactional(propagation=org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public void requestEmailChange(long userId, String email) {
+        if (users.findByEmail(email).isPresent()) throw failure(VerificationFailure.Reason.CONFLICT);
+        Instant now = now();
+        if (!credentials.mayIssueChange(userId, now.minusSeconds(60), now.minusSeconds(86400)))
+            throw failure(VerificationFailure.Reason.RATE_LIMITED);
+        credentials.invalidateChanges(userId, now);
+        String token = tokens.generate();
+        credentials.saveAndFlush(EmailVerificationCredential.emailChange(userId, email, tokens.emailChangeHash(token), now));
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override public void afterCommit() { deliver(new Delivery(email, token)); }
         });
     }
     public void resend(String email) {
@@ -128,6 +157,13 @@ public class RegistrationService {
             }
             throw failure(VerificationFailure.Reason.INTERNAL);
         }
+    }
+    private void requireProvisioningAdmin(Long actor) {
+        if (actor == null) return; // Public self-registration uses the original entry points.
+        var account = users.lockAccountById(actor).orElse(null);
+        if (account == null || account.locked() || !account.emailVerified()
+                || account.role() != com.englishlearning.features.user.entity.User.Role.ADMIN)
+            throw failure(VerificationFailure.Reason.DENIED);
     }
     private Instant now() { return clock.instant().truncatedTo(ChronoUnit.MICROS); }
     private static String canonical(String email) { return email.trim().toLowerCase(Locale.ROOT); }

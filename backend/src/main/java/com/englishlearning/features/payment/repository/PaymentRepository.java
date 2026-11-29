@@ -13,6 +13,7 @@ import org.springframework.stereotype.Repository;
 
 @Repository
 public class PaymentRepository {
+    public static final String ACTIVE_DESTINATION = "review_status='APPROVED' AND status='ACTIVE' AND reviewed_by IS NOT NULL AND reviewed_at IS NOT NULL";
     private final EntityManager em;
     public PaymentRepository(EntityManager em) { this.em=em; }
     public record Context(long course,long teacher) {}
@@ -29,14 +30,18 @@ public class PaymentRepository {
             .setParameter("id",course).getSingleResult();
         return new Price((BigDecimal)r[0],(String)r[1],(BigDecimal)r[2],instant(r[3]),instant(r[4]));
     }
-    public Optional<Destination> destination(long teacher) {
-        var rows=em.createNativeQuery("SELECT id,bank_bin,bank_name,account_number,account_holder_name FROM teacher_payment_accounts WHERE teacher_id=:teacher AND review_status='APPROVED' AND status='ACTIVE' AND reviewed_by IS NOT NULL AND reviewed_at IS NOT NULL FOR UPDATE")
+    public Optional<Destination> destination(long teacher) { return destination(teacher,true); }
+    public Optional<Destination> destination(long teacher,boolean lock) {
+        var rows=em.createNativeQuery("SELECT id,bank_bin,bank_name,account_number,account_holder_name FROM teacher_payment_accounts WHERE teacher_id=:teacher AND "+ACTIVE_DESTINATION+(lock?" FOR UPDATE":""))
             .setParameter("teacher",teacher).getResultList();
         if(rows.isEmpty())return Optional.empty();Object[] r=(Object[])rows.get(0);
         return Optional.of(new Destination(number(r[0]),(String)r[1],(String)r[2],(String)r[3],(String)r[4]));
     }
     private static final String SELECT="SELECT p.id,p.enrollment_id,p.status,p.currency,p.original_amount,p.discount_percent,p.discount_amount,p.rounding_adjustment,p.final_amount,p.payment_code,p.teacher_payment_account_id,p.bank_bin,p.bank_name,p.account_number,p.account_holder_name,p.qr_payload,p.expires_at,p.created_at FROM payments p JOIN enrollments e ON e.id=p.enrollment_id WHERE e.student_id=:student";
     public Optional<PaymentDto> own(long student,long id) { return one(SELECT+" AND p.id=:id",student,id); }
+    public Optional<PaymentDto> latest(long student,long enrollment) {
+        return one(SELECT+" AND p.enrollment_id=:id ORDER BY p.created_at DESC,p.id DESC LIMIT 1",student,enrollment);
+    }
     public Optional<Long> latestId(long student,long enrollment) {
         List<?> ids=em.createNativeQuery("""
             SELECT p.id FROM public.payments p JOIN public.enrollments e ON e.id=p.enrollment_id
@@ -66,7 +71,7 @@ public class PaymentRepository {
         return new PaymentDto(new ApiId(number(r[0])),new ApiId(number(r[1])),(String)r[2],(String)r[3],money(r[4]),money(r[5]),money(r[6]),money(r[7]),money(r[8]),
             (String)r[9],new ApiId(number(r[10])),(String)r[11],(String)r[12],(String)r[13],(String)r[14],(String)r[15],instant(r[16]),instant(r[17]));
     }
-    private static String money(Object value) {return value==null?null:((BigDecimal)value).stripTrailingZeros().toPlainString();}
+    private static String money(Object value) {return PaymentMoney.decimal((BigDecimal)value);}
     public record ReconciliationContext(long student,long enrollment) {}
     public Optional<ReconciliationContext> teacherContext(long teacher,long course,long payment) {
         var found=em.createNativeQuery("SELECT e.student_id,e.id FROM payments p JOIN enrollments e ON e.id=p.enrollment_id JOIN courses c ON c.id=e.course_id WHERE p.id=:id AND c.id=:course AND c.teacher_id=:teacher")
@@ -82,9 +87,11 @@ public class PaymentRepository {
     public PaymentDto lockPayment(long student,long payment) {
         return one(SELECT+" AND p.id=:id FOR UPDATE OF p",student,payment).orElseThrow();
     }
-    public boolean conflictingObligation(long enrollment,long payment) {
-        return (Boolean)em.createNativeQuery("SELECT EXISTS(SELECT 1 FROM payments WHERE enrollment_id=:e AND id<>:p AND status IN ('PENDING','CONFIRMED'))")
-            .setParameter("e",enrollment).setParameter("p",payment).getSingleResult();
+    public boolean conflictingObligation(long enrollment,long payment,Instant now) {
+        return (Boolean)em.createNativeQuery("""
+            SELECT EXISTS(SELECT 1 FROM payments WHERE enrollment_id=:e AND id<>:p
+                AND (status='CONFIRMED' OR (status='PENDING' AND expires_at>:now)))
+            """).setParameter("e",enrollment).setParameter("p",payment).setParameter("now",now).getSingleResult();
     }
     public void lockBankTransaction(PaymentDto payment,String bankReference) {
         // Serialize even when two Teachers registered the same physical receiving account.

@@ -21,6 +21,9 @@ for (const state of ['STUDENT', 'PENDING', 'REJECTED', 'APPROVED']) {
         const onboarding = await context.request.get(api + '/teacher/onboarding', {headers: account.headers});
         expect(onboarding.status()).toBe(200);
         const id = (await onboarding.json()).applicationId;
+        const csrf=await adminRequest.get(api+'/admin/csrf',{headers:adminHeaders});
+        expect(csrf.status()).toBe(200);
+        Object.assign(adminHeaders,{'X-XSRF-TOKEN':(await csrf.json()).token});
         const result = await adminRequest.post(`${api}/admin/teacher-applications/${id}/${state === 'APPROVED' ? 'approve' : 'reject'}`,
           {headers: adminHeaders, ...(state === 'REJECTED' ? {data: {reason: 'Cần bổ sung thông tin'}} : {})});
         expect(result.status()).toBe(204);
@@ -36,8 +39,6 @@ for (const state of ['STUDENT', 'PENDING', 'REJECTED', 'APPROVED']) {
     await page.getByRole('button', {name: 'Đăng nhập', exact: true}).click();
     if (!teacher) {
       await expect(page).toHaveURL(/\/student\/dashboard$/);
-      await page.locator('.header-account-menu summary').click();
-      await page.getByRole('link', {name: 'Tài khoản của tôi', exact: true}).click();
     }
     await accountPanel(page, 'Hồ sơ cá nhân');
     await expect(page.getByRole('button', {name: 'Chỉnh sửa thông tin'})).toBeVisible();

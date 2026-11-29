@@ -1,18 +1,21 @@
 "use client";
+
 import { StudentProfile } from "../user/student-profile";
 
 import { ChangePassword } from "./change-password";
-import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useSession } from "./session-provider";
 import { PasswordField } from "./password-field";
 import { ApiRequestError } from "../../lib/api";
-import { authMutation, authorized, safeMessage, signIn, validPassword, type Onboarding, type Session } from "./browser-api";
+import { authMutation, authorized, safeMessage, loginMessage, loginValidation, signIn, validPassword, type Onboarding, type Session } from "./browser-api";
 import { roleLabels, statusLabels, formatDate } from "../../lib/vi";
 import { AdminApplications } from "../teacher/admin-applications";
 
 import dashboard from "../admin/admin-dashboard.module.css";
+import { rememberLogin } from "./remember-session";
+import authStyle from "./auth-form.module.css";
 import layout from "./account-layout.module.css";
 
 type Panel = "overview" | "profile" | "teacher" | "password" | "reviews";
@@ -29,7 +32,7 @@ function ApplicationFields() {
 export function AccountWorkspace({ initialView = "login", modal = false, dedicatedLogin = false, initialMessage = "", embeddedPanel, dashboardPanel, onAuthenticated, stayOnPage = false }: {
   dashboardPanel?: Panel; embeddedPanel?: "teacher" | "settings" | "dashboard"; initialView?: View; modal?: boolean; dedicatedLogin?: boolean; initialMessage?: string; onAuthenticated?: () => void; stayOnPage?: boolean;
 }) {
-  const { session, setSession, clearSession: clearSharedSession } = useSession();
+  const { session, setSession, logout, loggingOut, clearSession: clearSharedSession } = useSession();
   const router = useRouter();
   const [panel, setPanel] = useState<Panel>("overview");
   const [menuOpen, setMenuOpen] = useState(false);
@@ -42,27 +45,28 @@ export function AccountWorkspace({ initialView = "login", modal = false, dedicat
   const inFlight = useRef(false);
   const [message, setMessage] = useState(initialMessage);
 
-  function clearSession() {
+  const clearSession = useCallback(() => {
     clearSharedSession(); setStatus(null); setReady(false); setPanel("overview");
-  }
-  async function run(work: () => Promise<void>) {
+  }, [clearSharedSession]);
+  const run = useCallback(async (work: () => Promise<void>, login = false) => {
     if (inFlight.current) return;
     inFlight.current = true; setBusy(true); setMessage("");
     try { await work(); }
     catch (error) {
       if (error instanceof ApiRequestError && error.status === 401) clearSession();
-      setMessage(safeMessage(error));
+      setMessage(login ? loginMessage(error) : safeMessage(error));
     } finally { inFlight.current = false; setBusy(false); }
-  }
+  }, [clearSession]);
   async function loadStatus(current: Session) {
     setReady(false);
     const latest = await authorized<Onboarding>(current.accessToken, "/teacher/onboarding");
     if (!latest || !/^[1-9][0-9]*$/.test(latest.applicationId) || !["PENDING", "APPROVED", "REJECTED"].includes(latest.status)) throw new Error("Invalid status response");
     setStatus(latest); setReady(true);
   }
-  async function authenticate(body?: Record<string, string>) {
+  async function authenticate(body?: Record<string, string | boolean>) {
     clearSession();
     const current = await signIn(body);
+    rememberLogin(body?.rememberMe === true);
     setSession(current);
     onAuthenticated?.();
     if (stayOnPage) return;
@@ -70,7 +74,7 @@ export function AccountWorkspace({ initialView = "login", modal = false, dedicat
     else if (current.account.role === "ADMIN") router.replace("/admin/dashboard");
   }
   useEffect(() => {
-    if (modal || !session || session.account.role !== "TEACHER") return;
+    if (modal || initialView === "verify" || !session || session.account.role !== "TEACHER") return;
     let active = true;
     authorized<Onboarding>(session.accessToken, "/teacher/onboarding").then(latest => {
       if (!latest || !/^[1-9][0-9]*$/.test(latest.applicationId) || !["PENDING", "APPROVED", "REJECTED"].includes(latest.status)) throw new Error("Invalid status response");
@@ -81,7 +85,7 @@ export function AccountWorkspace({ initialView = "login", modal = false, dedicat
       setMessage(safeMessage(error));
     });
     return () => { active = false; };
-  }, [session, modal, clearSharedSession]);
+  }, [session, modal, initialView, clearSharedSession]);
   function values(event: FormEvent<HTMLFormElement>): [HTMLFormElement, Record<string, string>] {
     event.preventDefault();
     const form = event.currentTarget;
@@ -95,13 +99,14 @@ export function AccountWorkspace({ initialView = "login", modal = false, dedicat
   const teaching = session?.account.role === "TEACHER" && ready && status?.status === "APPROVED";
   const navigation: [Panel, string][] = [["overview", "Tổng quan"]];
   if (session?.account.role === "STUDENT" || session?.account.role === "TEACHER") navigation.push(["profile", "Hồ sơ cá nhân"]);
-  if (session?.account.role === "TEACHER") navigation.push(["teacher", "Hồ sơ gia sư"]);
+  if (session?.account.role === "TEACHER" && !teaching) navigation.push(["teacher", "Hồ sơ gia sư"]);
   if (session?.account.role === "ADMIN" && session.account.emailVerified) navigation.push(["reviews", "Xét duyệt gia sư"]);
   navigation.push(["password", "Đổi mật khẩu"]);
   const activePanel = dashboardPanel ?? (embeddedPanel === "teacher" ? "teacher" : navigation.some(([key]) => key === panel) ? panel : "overview");
   function selectPanel(next: Panel) { setPanel(next); setMenuOpen(false); panelHeading.current?.focus(); }
 
-  return <div className={`account-workspace auth-panel ${session && !modal ? layout.workspace : ""} ${modal ? "auth-modal-panel" : ""}`} onInvalid={event => {
+  const showAuthForm = !session || view === "verify";
+  return <div className={`account-workspace auth-panel ${showAuthForm ? authStyle.form : ""} ${!session && view === "login" ? authStyle.login : ""} ${!showAuthForm && !modal ? layout.workspace : ""} ${modal ? "auth-modal-panel" : ""}`} onInvalid={event => {
     const field = event.target;
     if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) {
       field.setCustomValidity(field.validity.valueMissing ? "Vui lòng điền thông tin này." :
@@ -115,21 +120,23 @@ export function AccountWorkspace({ initialView = "login", modal = false, dedicat
     {!embeddedPanel && !modal && !dedicatedLogin && session && initialView === "login" && <details key={session ? "signed-in" : "signed-out"} className="account-menu">
       <summary>Tài khoản</summary>
       {(
-      <button disabled={busy} onClick={() => void run(async () => {
-        clearSession();
-        try { await authMutation("/auth/logout"); setMessage("Đã đăng xuất và kết thúc phiên đăng nhập hiện tại."); }
-        catch (error) { setMessage(`${safeMessage(error)} Đã xóa phiên đăng nhập trên trình duyệt; chưa xác nhận được việc đăng xuất trên máy chủ.`); }
-      })}>Đăng xuất</button>
+      <button disabled={busy || loggingOut} onClick={() => void logout()}>Đăng xuất</button>
       )}
     </details>}
     <p role="status" aria-live="polite">{message}</p>
-    {!session ? <>
+    {showAuthForm ? <>
       {view === "login" && <section>
         <h2>Đăng nhập</h2>
-        <form method="post" onSubmit={event => { const [form, data] = values(event); void run(async () => { validate(data); await authenticate(data); form.reset(); }); }}>
+        <p className={authStyle.intro}>Tiếp tục hành trình học tiếng Anh của bạn.</p>
+        <form method="post" noValidate onSubmit={event => {
+          const [form, data] = values(event);
+          const error = loginValidation(data.email ?? "", data.password ?? "");
+          if (error) { setMessage(error); return; }
+          void run(async () => { await authenticate({email:data.email.trim(), password:data.password, rememberMe:data.rememberMe === "on"}); form.reset(); }, true);
+        }}>
           <fieldset disabled={!hydrated || busy}><label>Email<input name="email" type="email" autoComplete="username" required /></label>
-            <PasswordField />
-            <Link className="recovery-note" href="/forgot-password">Quên mật khẩu?</Link>
+            <PasswordField clearable />
+            <div className={authStyle.options}><label><input type="checkbox" name="rememberMe" />Ghi nhớ đăng nhập</label><Link className="recovery-note" href="/forgot-password">Quên mật khẩu?</Link></div>
             <button className="auth-primary" type="submit">{busy ? "Đang đăng nhập…" : "Đăng nhập"}</button></fieldset>
         </form>
         <p className="auth-switch">Bạn chưa có tài khoản? <Link href="/register">Đăng ký ngay</Link></p>
@@ -160,8 +167,10 @@ export function AccountWorkspace({ initialView = "login", modal = false, dedicat
       {view === "verify" && <section><h2>Xác minh địa chỉ email</h2>
         <form onSubmit={event => { const [form, data] = values(event); void run(async () => {
           validate(data); await authMutation("/auth/email-verification", data); form.reset();
-          setView("login"); setMessage("Email đã được xác minh. Bạn có thể đăng nhập; hồ sơ gia sư vẫn cần được xét duyệt riêng.");
+          if (!session) setView("login");
+          setMessage("Email đã được xác minh.");
         }); }}><fieldset disabled={busy}><label>Mã xác minh<input name="token" autoComplete="off" required /></label><button type="submit">Xác minh mã</button></fieldset></form>
+        <p>Nếu cần mã mới để đổi địa chỉ email, hãy liên hệ quản trị viên. Biểu mẫu bên dưới dùng để gửi lại mã đăng ký.</p>
         <form onSubmit={event => { const [, data] = values(event); void run(async () => {
           validate(data); await authMutation("/auth/email-verification/resend", data);
           setMessage("Nếu đủ điều kiện, email xác minh đã được gửi. Vui lòng chờ ít nhất 60 giây trước khi yêu cầu gửi lại.");
@@ -180,14 +189,16 @@ export function AccountWorkspace({ initialView = "login", modal = false, dedicat
       </aside>}
       <div className={dashboard.content}>
       {!embeddedPanel && <header className={dashboard.welcome}><p>KHÔNG GIAN TÀI KHOẢN</p><h2 ref={panelHeading} tabIndex={-1}>{navigation.find(([key]) => key === activePanel)?.[1]}</h2></header>}
+
       <section hidden={(!dashboardPanel && !!embeddedPanel) || activePanel !== "overview"} className={dashboard.card}><h3>Chào mừng bạn</h3><p>Chọn mục trong điều hướng để quản lý hồ sơ, khóa học và bảo mật tài khoản.</p>
       <p>Đã đăng nhập với vai trò {roleLabels[session.account.role]}.</p></section>
       {(session.account.role === "STUDENT" || session.account.role === "TEACHER") && <div hidden={embeddedPanel !== "settings" && activePanel !== "profile" && !(embeddedPanel === "dashboard" && (activePanel === "password" || activePanel === "teacher"))}><StudentProfile session={session} /></div>}
       <div hidden={embeddedPanel !== "settings" && activePanel !== "password"}><ChangePassword session={session} /></div>
 
-      {session.account.role === "ADMIN" && session.account.emailVerified &&
-        <div hidden={activePanel !== "reviews"}><AdminApplications session={session} busy={busy} run={run} /></div>}
-      {session.account.role === "TEACHER" && <section hidden={activePanel !== "teacher"} className={dashboard.card}>
+      {session.account.role === "ADMIN" && session.account.emailVerified && activePanel === "reviews" &&
+        <AdminApplications session={session} busy={busy} run={run} />}
+      {session.account.role === "TEACHER" && !ready && activePanel === "teacher" && <p role="status">Đang kiểm tra hồ sơ gia sư. <button disabled={busy} onClick={() => void run(() => loadStatus(session))}>Kiểm tra lại</button></p>}
+      {session.account.role === "TEACHER" && ready && !teaching && <section hidden={activePanel !== "teacher"} className={dashboard.card}>
         <h2>Hồ sơ đăng ký gia sư</h2>
         <button disabled={busy} onClick={() => void run(() => loadStatus(session))}>Cập nhật trạng thái hồ sơ</button>
         {!ready && <p>Vui lòng kiểm tra trạng thái mới nhất trước khi gửi. Chỉ có thể gửi lại sau khi kiểm tra thành công.</p>}

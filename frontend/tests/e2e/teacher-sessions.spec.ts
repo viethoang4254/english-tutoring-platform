@@ -34,16 +34,20 @@ async function fixture(page:Page,generated=true,error=0){
     return route.fulfill({status:404,json:{code:"NOT_FOUND"}});
   });
   await page.goto("/account");await page.getByLabel("Email",{exact:true}).fill("teacher@example.invalid");await page.getByLabel("Mật khẩu",{exact:true}).fill("fixture-password");await page.getByRole("button",{name:"Đăng nhập",exact:true}).click();
-  await openTeacher(page); await teacherPanel(page,"Khóa học của tôi");
-  await page.getByRole("button",{name:"Tải lại khóa học",exact:true}).click();await page.getByRole("button",{name:"Xem chi tiết",exact:true}).click();await page.getByRole("button",{name:"Quản lý lịch & buổi học"}).click();await page.getByRole("button",{name:"Tải lại lịch và buổi học"}).click();
+  await openTeacher(page); await teacherPanel(page,"Quản lý khóa học");
+  await page.getByRole("button",{name:"Xem chi tiết",exact:true}).click();await page.getByRole("button",{name:"Quản lý lịch & buổi học"}).click();await expect(page.getByRole("heading",{name:"Danh sách buổi học",exact:true})).toBeVisible();
   return {writes:()=>writes,bodies};
 }
 test("weekly validation and confirmed initial generation",async({page})=>{
-  const f=await fixture(page,false);await page.getByRole("button",{name:"Thêm quy tắc"}).click();
-  await page.getByRole("group",{name:"Quy tắc lịch tuần",exact:true}).getByRole("combobox").nth(1).selectOption("2");await page.getByRole("button",{name:"Lưu lịch tuần"}).click();await expect(page.getByRole("region",{name:"Lịch và buổi học",exact:true}).getByRole("alert")).toContainText("chồng lấn");expect(f.writes()).toBe(0);
-  await page.getByLabel("Bắt đầu 2",{exact:true}).fill("20:00");await page.getByLabel("Kết thúc 2",{exact:true}).fill("21:00");await page.getByRole("button",{name:"Lưu lịch tuần"}).click();await expect(page.getByRole("region",{name:"Lịch và buổi học",exact:true}).getByRole("alert")).toContainText("Đã lưu");
+  const f=await fixture(page,false);
+  await expect(page.getByText("Chưa có buổi học. Hãy lưu lịch học và tạo các buổi học.")).toBeVisible();
+  expect(f.writes()).toBe(0);
+  await page.getByRole("button",{name:"Thêm quy tắc"}).click();
+  await expect(page.getByRole("button",{name:"Tạo các buổi học"})).toBeDisabled();
+  await page.getByRole("group",{name:"Quy tắc lịch tuần",exact:true}).getByRole("combobox").nth(1).selectOption("2");await page.getByRole("button",{name:"Lưu lịch",exact:true}).click();await expect(page.getByRole("region",{name:"Lịch và buổi học",exact:true}).getByRole("alert")).toContainText("chồng lấn");expect(f.writes()).toBe(0);
+  await page.getByLabel("Bắt đầu 2",{exact:true}).fill("20:00");await page.getByLabel("Kết thúc 2",{exact:true}).fill("21:00");await page.getByRole("button",{name:"Lưu lịch",exact:true}).click();await expect(page.getByRole("region",{name:"Lịch và buổi học",exact:true}).getByRole("alert")).toContainText("Đã lưu");
   await page.getByRole("button",{name:"Tạo các buổi học"}).click();await page.getByRole("button",{name:"Quay lại"}).click();expect(f.writes()).toBe(1);
-  await page.getByRole("button",{name:"Tạo các buổi học"}).click();await page.getByRole("button",{name:"Xác nhận",exact:true}).click();await expect(page.getByRole("region",{name:"Lịch và buổi học",exact:true}).getByRole("alert")).toContainText("Đã tạo 1");await expect(page.getByRole("button",{name:"Lưu lịch tuần"})).toBeDisabled();expect(f.writes()).toBe(2);
+  await page.getByRole("button",{name:"Tạo các buổi học"}).click();await page.getByRole("button",{name:"Xác nhận",exact:true}).click();await expect(page.getByRole("region",{name:"Lịch và buổi học",exact:true}).getByRole("alert")).toContainText("Đã tạo 1");await expect(page.getByRole("button",{name:"Tạo các buổi học",exact:true})).toBeDisabled();expect(f.writes()).toBe(2);
 });
 test("detail null omission reschedule history cancellation and responsive layout",async({page},info)=>{
   const f=await fixture(page);await page.getByRole("button",{name:"Buổi học: trang sau"}).click();await expect(page.getByText("Không có buổi học trên trang này.")).toBeVisible();await page.getByRole("button",{name:"Buổi học: trang trước"}).click();
@@ -57,20 +61,24 @@ test("detail null omission reschedule history cancellation and responsive layout
 });
 for(const error of [1,409,403,401])test(`mutation ${error} blocks unsafe subsequent writes`,async({page})=>{
   const f=await fixture(page,true,error);await page.getByRole("button",{name:"Xem buổi 1"}).click();await page.getByLabel("Tiêu đề buổi học",{exact:true}).fill("Changed");await page.getByRole("button",{name:"Lưu nội dung"}).click();
-  if(error===1||error===409){await expect(page.getByRole("region",{name:"Lịch và buổi học",exact:true}).getByRole("alert")).toContainText(error===1?"Chưa xác nhận":"đã thay đổi");await expect(page.getByRole("button",{name:"Lưu nội dung"})).toBeDisabled();await page.getByRole("button",{name:"Tải lại lịch và buổi học"}).click();await expect(page.getByRole("button",{name:"Lưu nội dung"})).toBeEnabled();}
+  if(error===1||error===409){await expect(page.getByRole("region",{name:"Lịch và buổi học",exact:true}).getByRole("alert")).toContainText(error===1?"Chưa xác nhận":"đã thay đổi");await expect(page.getByRole("button",{name:"Lưu nội dung"})).toBeDisabled();await page.getByRole("button",{name:"Thử lại dữ liệu buổi học"}).click();await expect(page.getByRole("button",{name:"Lưu nội dung"})).toBeEnabled();}
   else await expect(page.getByRole("heading",{name:"Chi tiết buổi 1"})).toHaveCount(0);
   expect(f.writes()).toBe(1);
 });
 
 test("sidebar preserves selected Course and unsaved Session content",async({page},info)=>{
-  await fixture(page);
+  const f=await fixture(page);
   await page.getByRole("button",{name:"Xem buổi 1"}).click();
   await page.getByLabel("Tiêu đề buổi học",{exact:true}).fill("Unsaved title");
+  const content=page.getByRole("textbox",{name:"Nội dung buổi học",exact:true});
+  await content.fill("Unsaved lesson body");
   await teacherPanel(page,"Tổng quan");
   await expect(page.getByLabel("Tiêu đề buổi học",{exact:true})).toBeHidden();
   await expect(page).toHaveURL(/\/teacher$/);
-  await teacherPanel(page,"Khóa học của tôi"); await page.getByRole("button",{name:"Tiếp tục khóa học đã chọn"}).click();
+  await teacherPanel(page,"Quản lý khóa học"); await page.getByRole("button",{name:"Tiếp tục khóa học đã chọn"}).click();
   await expect(page.getByLabel("Tiêu đề buổi học",{exact:true})).toHaveValue("Unsaved title");
+  await expect(content).toHaveValue("Unsaved lesson body");
+  expect(f.writes()).toBe(0);
   await expect(page.getByRole("button",{name:"Tải lại khóa học",exact:true})).toBeHidden();
   await page.screenshot({path:info.outputPath("account-dashboard.png"),fullPage:true});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
@@ -92,14 +100,14 @@ test("saved Teacher preview preserves unsaved curriculum and survives Course edi
   await preview.getByRole("button",{name:"Xem trước: trang sau"}).click();
   await expect(preview.getByText("Chưa có buổi học trên trang này.")).toBeVisible();
   await preview.getByRole("button",{name:"Xem trước: trang trước"}).click();
-  await page.getByRole("button",{name:"Lịch giảng dạy & nội dung",exact:true}).click();
+  await page.getByRole("button",{name:"Buổi học",exact:true}).click();
   await expect(page.getByLabel("Tiêu đề buổi học",{exact:true})).toHaveValue("Unsaved curriculum title");
   await page.getByRole("textbox",{name:"Nội dung buổi học",exact:true}).fill("Saved independent curriculum");
   await page.getByRole("button",{name:"Lưu nội dung",exact:true}).click();
   await expect(page.getByRole("region",{name:"Lịch và buổi học",exact:true}).getByRole("alert")).toContainText("Đã cập nhật");
   expect(f.bodies[0]).toEqual({title:"Unsaved curriculum title",content:"Saved independent curriculum"});
-  await page.getByRole("button",{name:"Thông tin & học phí",exact:true}).click();
-  await page.getByRole("button",{name:"Chỉnh sửa bản nháp",exact:true}).click();
+  await page.getByRole("button",{name:"Tổng quan",exact:true}).click();
+  await page.getByRole("button",{name:"Cài đặt",exact:true}).click();await page.getByRole("button",{name:"Chỉnh sửa bản nháp",exact:true}).click();
   await expect(page.getByRole("heading",{name:"1. Thông tin cơ bản"})).toBeVisible();
   await expect(page.getByRole("heading",{name:"2. Học phí & sĩ số"})).toBeVisible();
   await page.getByLabel("Tên khóa học",{exact:true}).fill("Updated Course only");
@@ -124,4 +132,19 @@ test("preview clears private content on authorization denial without mutation",a
   await expect(preview.getByRole("alert")).toBeVisible();
   await expect(preview.getByText("Buổi 1: Title",{exact:true})).toHaveCount(0);
   expect(f.writes()).toBe(0);
+});
+
+test("Sessions navigation selects an owned course without the creation wizard",async({page})=>{
+  await fixture(page);
+  await teacherPanel(page,"Buổi học");
+  await expect(page).toHaveURL(/\/teacher\/courses\?section=sessions$/);
+  const panel=page.getByRole("region",{name:"Quản lý buổi học",exact:true});
+  await expect(panel).toBeVisible();
+  await panel.getByRole("combobox",{name:"Khóa học",exact:true}).selectOption(course.id);
+  await expect(panel.getByText("Buổi 1: Title",{exact:true})).toBeVisible();
+  await expect(panel.getByRole("heading",{name:/Thông tin cơ bản|Học phí & sĩ số|Xem trước/})).toHaveCount(0);
+  await expect(panel.getByRole("button",{name:"Tạo các buổi học",exact:true})).toHaveCount(0);
+  await panel.getByRole("button",{name:"Xem buổi 1",exact:true}).click();
+  await expect(panel.getByRole("button",{name:"Lưu nội dung",exact:true})).toBeEnabled();
+  await expect(panel.getByRole("link",{name:"Quản lý khóa học",exact:true})).toHaveAttribute("href","/teacher/courses");
 });
