@@ -18,6 +18,9 @@ async function signIn(page:Page,role="TEACHER",status="APPROVED") {
   await page.getByLabel("Email",{exact:true}).fill("fixture@example.invalid");
   await page.getByLabel("Mật khẩu",{exact:true}).fill("fixture-password");
   await page.getByRole("button",{name:"Đăng nhập",exact:true}).click();
+  const destination = role === "STUDENT" ? "/student/dashboard" : role === "ADMIN" ? "/admin/dashboard" : "/account";
+  // The signed-in /account shell can render before the role-specific redirect replaces it.
+  await expect(page).toHaveURL(url => url.pathname === destination);
   await expect(page.locator("[data-dashboard-layout]")).toBeVisible();
   return ()=>eligibilityReads;
 }
@@ -51,9 +54,11 @@ for(const status of ["PENDING","REJECTED"])test(`${status} Teacher retains onboa
 for(const [role,protectedPath] of [["STUDENT","/student/dashboard"],["TEACHER","/teacher/courses"],["ADMIN","/admin/dashboard"]]) test(`@branded-login ${role} logout opens the public login and protects the dashboard`,async({page})=>{
  await signIn(page,role);
  await menu(page);
- const logout=page.waitForResponse(r=>r.request().method()==="POST"&&new URL(r.url()).pathname==="/api/v1/auth/logout");
- await page.getByRole("button",{name:"Đăng xuất",exact:true}).filter({visible:true}).click();
- expect((await logout).status()).toBe(204);
+ const [logout] = await Promise.all([
+  page.waitForResponse(r=>r.request().method()==="POST"&&new URL(r.url()).pathname==="/api/v1/auth/logout"),
+  page.getByRole("button",{name:"Đăng xuất",exact:true}).filter({visible:true}).click(),
+ ]);
+ expect(logout.status()).toBe(204);
  await expect(page).toHaveURL(/\/login$/);
  const login=page.locator("main.public-login");
  await expect(login.getByRole("button",{name:"Đăng nhập",exact:true})).toBeVisible();
