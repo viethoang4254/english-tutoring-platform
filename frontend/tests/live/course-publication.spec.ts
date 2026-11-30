@@ -49,18 +49,19 @@ test('owner publishes a draft visible across public and Student catalogs', async
     if(decision==='reject') await expectBankConflict();
   }
   const editorPath='/teacher/courses/'+id;
-  async function signInAndOpenOwnerDraft() {
+  async function signInOwner() {
     await page.getByLabel('Email',{exact:true}).fill(owner.email);
     await page.getByLabel('Mật khẩu',{exact:true}).fill(owner.password);
     await page.getByRole('button',{name:'Đăng nhập',exact:true}).click();
-    await expect(page).toHaveURL(/\/teacher$/);
-    await teacherPanel(page,"Quản lý khóa học");
-    await page.getByRole("listitem").filter({hasText:title}).getByRole("button",{name:"Xem chi tiết",exact:true}).click();
-    await expect(page).toHaveURL(url=>url.pathname===editorPath);
-    await page.getByRole('button',{name:'Cài đặt',exact:true}).click();
   }
   await page.goto('/login');
-  await signInAndOpenOwnerDraft();
+  await signInOwner();
+  await expect(page).toHaveURL(/\/teacher$/);
+  await teacherPanel(page,"Quản lý khóa học");
+  await page.getByRole("listitem").filter({hasText:title}).getByRole("button",{name:"Xem chi tiết",exact:true}).click();
+  await expect(page).toHaveURL(editorPath);
+  const coverPicker = page.getByLabel(/Chọn ảnh PNG hoặc JPEG/);
+  await expect(coverPicker).toBeVisible();
   const student = await register(request,false);
   async function syntheticPng(width:number) {
     const data = await page.evaluate(w => {
@@ -83,7 +84,7 @@ test('owner publishes a draft visible across public and Student catalogs', async
     await expect.poll(()=>publicCover.evaluate(image=>(image as HTMLImageElement).naturalWidth)).toBe(24);
   }
   async function upload(file:typeof first,width:number) {
-    await page.getByLabel(/Chọn ảnh PNG hoặc JPEG/).setInputFiles(file);
+    await coverPicker.setInputFiles(file);
     const result=page.waitForResponse(r=>r.url()===course+'/cover' && r.request().method()==='PUT');
     await page.getByRole('button',{name:'Lưu ảnh bìa'}).click();
     expect((await result).status()).toBe(204);
@@ -102,9 +103,11 @@ test('owner publishes a draft visible across public and Student catalogs', async
   await page.reload();
   // A document reload clears the in-memory session. Reopen the same draft as its owner.
   await expect(page).toHaveURL(url=>url.pathname==='/login' && url.searchParams.get('next')===editorPath);
-  await signInAndOpenOwnerDraft();
+  await signInOwner();
+  await expect(page).toHaveURL(editorPath);
   await expect.poll(()=>preview.evaluate(image=>(image as HTMLImageElement).naturalWidth)).toBe(24);
   expect(await (await request.get(course+'/cover',{headers:owner.headers})).body()).toEqual(savedBytes);
+  await page.getByRole('button',{name:'Cài đặt',exact:true}).click();
   await page.getByText('Giới thiệu và lộ trình học',{exact:true}).click();
   await page.getByLabel('Mục tiêu học tập',{exact:true}).fill('Discuss travel plans');
   await page.getByRole('button',{name:'Thêm giai đoạn'}).click();
@@ -136,12 +139,13 @@ test('owner publishes a draft visible across public and Student catalogs', async
   const publishedImage = await request.get(api+'/public/courses/'+id+'/cover');
   expect(publishedImage.status()).toBe(200);
   expect(await publishedImage.body()).toEqual(savedBytes);
+  const publicCourseLink = page.getByRole('heading',{name:title,exact:true}).getByRole('link',{name:title,exact:true});
   for(const path of ['/','/courses']){
     await page.goto(path);
     await expectPublishedCover();
-    await expect(page.getByRole('link',{name:title,exact:true})).toHaveAttribute('href','/courses/'+id);
+    await expect(publicCourseLink).toHaveAttribute('href','/courses/'+id);
   }
-  await page.getByRole('link',{name:title,exact:true}).click();
+  await publicCourseLink.click();
   await expect(page).toHaveURL(new RegExp('/courses/'+id+'$'));
   await expect(page.getByRole('heading',{level:1,name:title,exact:true})).toBeVisible();
   await expectPublishedCover();
