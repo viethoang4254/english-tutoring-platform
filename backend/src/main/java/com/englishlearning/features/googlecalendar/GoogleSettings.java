@@ -28,7 +28,7 @@ public final class GoogleSettings {
             boolean tls="https".equals(callback.getScheme())&&"https".equals(ui.getScheme());
             boolean local=!secure&&"http".equals(callback.getScheme())&&"http".equals(ui.getScheme())
                 &&com.englishlearning.features.auth.security.BrowserAuthSettings.loopback(callback.getHost())
-                &&com.englishlearning.features.auth.security.BrowserAuthSettings.loopback(ui.getHost());
+                &&callback.getHost().equalsIgnoreCase(ui.getHost());
             var scopes=Set.of(env.getProperty("APP_GOOGLE_CALENDAR_SCOPES","openid email "+SCOPE).trim().split(" +"));
             valid=(tls||local)&&callback.getHost()!=null&&callback.getRawUserInfo()==null&&callback.getRawQuery()==null
                 &&callback.getRawFragment()==null&&(PATH+"/callback").equals(callback.getPath())
@@ -52,5 +52,11 @@ public final class GoogleSettings {
         }catch(Exception invalid){return "";}
     }
     byte[] key() { if(!enabled)throw new GoogleFailure("UNAVAILABLE");return key.clone(); }
+    void requireLocalBrowserHost(String apiHost, String browserOrigin) {
+        if (secure) return;
+        // Both the host-only callback cookie and the frontend's sessionStorage must survive the round trip.
+        if (!enabled || !URI.create(redirectUri).getHost().equalsIgnoreCase(apiHost)
+                || (browserOrigin != null && !frontend.equals(browserOrigin))) throw new GoogleFailure("UNAVAILABLE");
+    }
     public String returnUrl(String result) { return frontend.replaceAll("/$","")+"/account?googleCalendar="+result; }
 }

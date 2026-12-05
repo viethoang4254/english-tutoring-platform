@@ -1,4 +1,5 @@
 import { Icon, PublicLayout } from "../components/site-shell";
+import { ClassroomPreview } from "./classroom-preview";
 import Link from "next/link";
 import { PublicCategories } from "../features/course/public-categories";
 import { CourseCatalog } from "../features/course/course-catalog";
@@ -16,7 +17,7 @@ export default function Home() {
           <p className={styles.description}>Kết nối với gia sư, học theo từng khóa và tham gia các buổi học trực tuyến qua Google Meet. Một hành trình có lịch học, có hướng dẫn và có sự tương tác.</p>
           <div className={styles.actions}><a className={styles.primary} href="#khoa-hoc">Tìm hiểu khóa học <span aria-hidden="true">→</span></a><Link className={styles.secondary} href="/register">Đăng ký học viên</Link></div>
         </div>
-        <div className={styles.heroArt} aria-hidden="true"><Icon kind="book" /></div>
+        <ClassroomPreview />
       </div></section>
       <section className={styles.steps} aria-labelledby="steps-title"><div className={styles.container}>
         <p className={styles.kicker}>BẮT ĐẦU HÀNH TRÌNH</p><h2 id="steps-title">Từ lần đăng ký đầu tiên<br />đến buổi học cùng gia sư</h2>

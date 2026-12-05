@@ -106,8 +106,8 @@ img{max-width:100%}
 .auth-page .public-login { display:grid;grid-template-columns:1fr 1fr;align-items:stretch;gap:24px;max-width:1000px;margin:0 auto;padding-block:24px 44px; }
 .public-login .auth-panel { width:100%;max-width:none;margin:0;box-sizing:border-box; }
 .login-welcome { padding:clamp(28px,5vw,64px);border-radius:var(--ui-radius);background:var(--ui-dark);color:white;display:flex;flex-direction:column;align-items:flex-start;justify-content:center; }
-.login-welcome svg { width:64px;height:64px;color:var(--ui-highlight); }
-.login-welcome p { margin:24px 0 0;font-weight:650; }
+.login-welcome-brand { width:min(100%,232px);padding:8px 12px;margin-bottom:16px;border-radius:var(--ui-radius);background:var(--ui-surface); }
+.login-welcome-brand img { display:block;width:100%;height:auto; }
 .login-welcome h1 { font-size:clamp(2rem,4vw,3.5rem);line-height:1.06;margin:12px 0 28px; }
 .login-welcome a { color:white;text-underline-offset:4px; }
 @media(max-width:700px){.auth-page .public-login{grid-template-columns:minmax(0,1fr);padding-top:0}.login-welcome{display:none}}

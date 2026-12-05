@@ -78,10 +78,20 @@ public class CourseRepository {
         """;
     public record Offer(PublicCourseDto course, PaymentRepository.Price price, int capacity, Instant firstStart,
                         long occupied, boolean teacherEligible, String destinationBin) {}
-    public List<Offer> publicList(int page,int size,Long categoryId,Instant now) {
-        var query=em.createNativeQuery(PUBLIC_SELECT+(categoryId==null?"":" AND c.category_id=:categoryId")+" ORDER BY c.id")
+    private static final String PUBLIC_SEARCH = """
+        AND NOT EXISTS (
+            SELECT 1 FROM unnest(string_to_array(:terms,' ')) AS search(term)
+            WHERE strpos(lower(translate(regexp_replace(
+                normalize(concat_ws(' ',c.name,c.description,u.full_name,k.name),NFD),
+                '[\u0300-\u036f]','','g'),'đĐ','dd')), search.term)=0
+        )
+        """;
+    public List<Offer> publicList(int page,int size,Long categoryId,String terms,Instant now) {
+        var query=em.createNativeQuery(PUBLIC_SELECT+(categoryId==null?"":" AND c.category_id=:categoryId")
+                +(terms.isEmpty()?"":" "+PUBLIC_SEARCH)+" ORDER BY c.id")
                 .setParameter("now",now);
         if(categoryId!=null)query.setParameter("categoryId",categoryId);
+        if(!terms.isEmpty())query.setParameter("terms",terms);
         return ((List<?>)query
                 .setFirstResult(Math.multiplyExact(page,size)).setMaxResults(size+1).getResultList())
                 .stream().map(this::offer).toList();

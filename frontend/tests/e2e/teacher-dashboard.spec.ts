@@ -37,7 +37,7 @@ async function login(page: Page, role = "TEACHER", status = "APPROVED", accountS
     await expect(page).toHaveURL(/\/student\/dashboard$/);
     await expect(page.getByRole("heading", { name: "Tổng quan", exact: true })).toBeVisible();
     await expect(page.getByRole("navigation", { name: "Điều hướng học viên", exact: true, includeHidden: true })).toBeAttached();
-    await expect(page.locator("[data-dashboard-account]")).toHaveCount(0);
+    await expect(page.locator("[data-dashboard-account] summary")).toHaveAccessibleName("Tài khoản");
   } else await expect(page.locator("[data-dashboard-account] summary")).toBeVisible();
   return calls;
 }

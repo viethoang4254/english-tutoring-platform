@@ -502,7 +502,12 @@ class RefreshSessionPersistenceTests {
         for(String state:List.of("PENDING","REJECTED","APPROVED")){
             long application=pendingApplication(),teacher=applicant(application);
             if(!state.equals("PENDING"))reviews().review(12L,application,state.equals("APPROVED"),state.equals("REJECTED")?" reason ":null);
-            assertThrows(com.englishlearning.features.user.service.ProfileFailure.class,()->profiles.read(teacher));
+            if(state.equals("APPROVED")){
+                assertFalse(accounts.findById(teacher).orElseThrow().emailVerified());
+                assertNotNull(profiles.read(teacher));
+            } else {
+                assertThrows(com.englishlearning.features.user.service.ProfileFailure.class,()->profiles.read(teacher));
+            }
             execute("UPDATE public.users SET email_verified=true WHERE id="+teacher);
             var accountBefore=accounts.findById(teacher).orElseThrow();var applicationBefore=reviews().detail(12L,application);
             String securityBefore=rowJson("users", "id="+teacher,"'full_name','phone','updated_at'");
@@ -695,11 +700,21 @@ class RefreshSessionPersistenceTests {
         assertNotNull(workflow().login(email,"password"));assertNotNull(workflow().refresh(session.refreshCredential().credential()));
         recovery.reset(email,sent.get(0),"new password");assertNotNull(workflow().login(email,"new password"));
     }
-    @Test void resetDoesNotVerifyHistoricalStudentsTeachersOrAdmins() throws Exception {
+    @Test void resetPreservesVerificationAndRejectsUnverifiedTeachers() throws Exception {
         for(String role:new String[]{"STUDENT","TEACHER","ADMIN"}) {
             String email=resetStudent();long id=credentials.findByEmail(email).orElseThrow().id();
             execute("UPDATE users SET student_login_without_verification=false,role='"+role+"' WHERE id="+id);
-            var sent=new ArrayList<String>();var recovery=recovery((e,t)->sent.add(t));recovery.forgot(email);recovery.reset(email,sent.get(0),"new password");
+            var sent=new ArrayList<String>();var recovery=recovery((e,t)->sent.add(t));recovery.forgot(email);
+            if(role.equals("TEACHER")){
+                var before=credentials.findByEmail(email).orElseThrow();
+                assertTrue(sent.isEmpty());
+                verificationFailure(VerificationFailure.Reason.INVALID,()->recovery.reset(email,"000000","new password"));
+                assertEquals(before,credentials.findByEmail(email).orElseThrow());
+                assertEquals(0,scalar("SELECT count(*) FROM password_reset_credentials WHERE user_id="+id));
+                continue;
+            }
+            assertEquals(1,sent.size());
+            recovery.reset(email,sent.get(0),"new password");
             var user=credentials.findByEmail(email).orElseThrow();assertFalse(user.emailVerified());assertFalse(user.studentLoginWithoutVerification());assertEquals(role,user.role().name());
             assertEquals(AuthenticationFailure.Reason.EMAIL_VERIFICATION_REQUIRED,assertThrows(AuthenticationFailure.class,()->workflow().login(email,"new password")).reason());
         }

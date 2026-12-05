@@ -15,8 +15,8 @@ public class GoogleService {
     }
     public void eligible(long user){
         var a=accounts.findById(user).orElseThrow(()->new GoogleFailure("DENIED"));
-        if(a.locked()||!a.loginEligible()||!(a.role()==Role.STUDENT||a.role()==Role.TEACHER))throw new GoogleFailure("DENIED");
-        if(a.role()==Role.TEACHER)try{teachers.requireEligible(user);}catch(com.englishlearning.features.teacher.service.TeacherReviewFailure e){throw new GoogleFailure("DENIED");}
+        if(a.role()!=Role.TEACHER||!a.loginEligible())throw new GoogleFailure("DENIED");
+        try{teachers.requireEligible(user);}catch(com.englishlearning.features.teacher.service.TeacherReviewFailure e){throw new GoogleFailure("DENIED");}
     }
     public record Status(String status,String email,boolean reconnectRequired,java.time.Instant connectedAt,boolean synchronizationAvailable){}
     public Status status(long user){
@@ -91,7 +91,11 @@ public class GoogleService {
     }
     String workerToken(CalendarSyncStore.Destination owner,boolean deletion) { return refreshForWorker(owner.user(),owner,deletion); }
     private String refreshForWorker(long user,CalendarSyncStore.Destination owner,boolean deletion){
-        if(!deletion)eligible(user);
+        // Cleanup can cancel obsolete Teacher events, including after an account lock.
+        // Historical Student grants never authorize a refresh, including for deletion.
+        if(deletion){
+            if(accounts.findById(user).filter(a->a.role()==Role.TEACHER).isEmpty())throw new GoogleFailure("DENIED");
+        }else eligible(user);
         available();
         var c=store.connection(user);if(c==null||!c.status().equals("CONNECTED"))throw new GoogleFailure("RECONNECT_REQUIRED");
         if(owner!=null && (owner.version()!=c.version() || !owner.subject().equals(c.subject())))throw new GoogleFailure("RECONNECT_REQUIRED");
@@ -99,7 +103,7 @@ public class GoogleService {
         String token;
         try{token=provider.refresh(crypto.decrypt(c.ciphertext(),c.keyId(),"refresh:"+user+":"+c.subject()));}
         catch(GoogleFailure e){if(e.code.equals("RECONNECT_REQUIRED"))store.transaction(()->{store.lock(user);store.reconnectRequired(user,c.version());return null;});throw e;}
-        return store.transaction(()->{if(deletion)store.lock(user);else store.lockEligible(user);var latest=store.connection(user);
+        return store.transaction(()->{if(deletion)store.lockTeacher(user);else store.lockEligible(user);var latest=store.connection(user);
             if(latest==null||latest.version()!=c.version()||!latest.status().equals("CONNECTED"))throw new GoogleFailure("RECONNECT_REQUIRED");return token;});
     }
     private void available(){if(!settings.enabled)throw new GoogleFailure("UNAVAILABLE");}

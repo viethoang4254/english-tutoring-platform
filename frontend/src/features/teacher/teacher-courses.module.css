@@ -64,6 +64,9 @@
 .panel .roster dl { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.75rem; margin:0; }
 .roster dt { font-size:.8rem; color:var(--ui-muted); }
 .roster dd { font-weight:600; }
+.rosterIdentity { display:grid; justify-items:start; gap:.25rem; min-width:0; }
+.rosterEmail { color:var(--ui-muted); font-size:.875rem; overflow-wrap:anywhere; }
+.panel .roster .copyEmail { min-height:36px; padding:.25rem .55rem; font-size:.8rem; color:var(--ui-accent); }
 .roster small { display:block; color:var(--ui-muted); font-weight:400; }
 @media(max-width:800px) {
   .roster li { grid-template-columns:minmax(0,1fr); }

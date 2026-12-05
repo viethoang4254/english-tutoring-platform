@@ -113,36 +113,48 @@ public class AdminUserRepository {
    UNION ALL SELECT confirmed_at,0,0,0,1,final_amount FROM public.payments WHERE status='CONFIRMED'
    """;
   String boundary=" WHERE happened < :until"+(from==null?"":" AND happened >= :since");
-  var periodQuery=em.createNativeQuery("SELECT coalesce(sum(users),0),coalesce(sum(enrollments),0),coalesce(sum(courses),0),coalesce(sum(payments),0),coalesce(sum(tuition),0) FROM ("+activity+") activity"+boundary);
-  window(periodQuery,from,now);
-  Object[] p=(Object[])periodQuery.getSingleResult();
-  var period=new com.englishlearning.features.user.dto.AdminAnalyticsDto.Activity(n(p[0]),n(p[1]),n(p[2]),n(p[3]),money(p[4]));
-  List<com.englishlearning.features.user.dto.AdminAnalyticsDto.Day> days=new ArrayList<>();
-  // All-time totals remain exact; daily output is only offered for the bounded 7/30/90-day ranges.
-  if(from!=null) {
-   var q=em.createNativeQuery("SELECT cast(happened AT TIME ZONE 'Asia/Ho_Chi_Minh' AS date),sum(users),sum(enrollments),sum(courses),sum(payments),sum(tuition) FROM ("+activity+") activity"+boundary+" GROUP BY 1 ORDER BY 1");
-   window(q,from,now);
-   for(Object value:q.getResultList()) {Object[] d=(Object[])value;days.add(new com.englishlearning.features.user.dto.AdminAnalyticsDto.Day(d[0].toString(),n(d[1]),n(d[2]),n(d[3]),n(d[4]),money(d[5])));}
-  }
-  var q=em.createNativeQuery("""
-   SELECT c.id,c.name,u.id,u.full_name,count(*),sum(p.final_amount)
-   FROM public.payments p JOIN public.enrollments e ON e.id=p.enrollment_id
-   JOIN public.courses c ON c.id=e.course_id JOIN public.users u ON u.id=c.teacher_id
-   WHERE p.status='CONFIRMED' AND p.confirmed_at < :until
-   """+(from==null?"":" AND p.confirmed_at >= :since")+" GROUP BY c.id,c.name,u.id,u.full_name ORDER BY sum(p.final_amount) DESC,c.id");
-  window(q,from,now);
-  List<?> rows=q.setMaxResults(21).getResultList();
-  var courses=rows.stream().limit(20).map(value->{Object[] c=(Object[])value;return new com.englishlearning.features.user.dto.AdminAnalyticsDto.CourseTuition(new ApiId(n(c[0])),(String)c[1],new ApiId(n(c[2])),(String)c[3],n(c[4]),money(c[5]));}).toList();
-  var teacherQuery=em.createNativeQuery("""
-   SELECT u.id,u.full_name,count(*),sum(p.final_amount)
-   FROM public.payments p JOIN public.enrollments e ON e.id=p.enrollment_id
-   JOIN public.courses c ON c.id=e.course_id JOIN public.users u ON u.id=c.teacher_id
-   WHERE p.status='CONFIRMED' AND p.confirmed_at < :until
-   """+(from==null?"":" AND p.confirmed_at >= :since")+" GROUP BY u.id,u.full_name ORDER BY sum(p.final_amount) DESC,u.id");
-  window(teacherQuery,from,now);
-  List<?> teacherRows=teacherQuery.setMaxResults(21).getResultList();
-  var teachers=teacherRows.stream().limit(20).map(value->{Object[] t=(Object[])value;return new com.englishlearning.features.user.dto.AdminAnalyticsDto.TeacherTuition(new ApiId(n(t[0])),(String)t[1],n(t[2]),money(t[3]));}).toList();
-  return new com.englishlearning.features.user.dto.AdminAnalyticsDto(range,"Asia/Ho_Chi_Minh",from,now,totals,period,days,courses,rows.size()>20,teachers,teacherRows.size()>20);
+  // Read the period total and bounded daily breakdown in one statement.
+  String dayColumn=from==null?"CAST(NULL AS date)":"activity.day";
+  var activityQuery=em.createNativeQuery("SELECT "+dayColumn+"""
+   ,coalesce(sum(users),0),coalesce(sum(enrollments),0),coalesce(sum(courses),0),
+          coalesce(sum(payments),0),coalesce(sum(tuition),0)
+   FROM (
+       SELECT cast(happened AT TIME ZONE 'Asia/Ho_Chi_Minh' AS date) AS day, users,enrollments,courses,payments,tuition
+       FROM (
+   """+activity+") events"+boundary+") activity GROUP BY GROUPING SETS (()" +(from==null?"": ",(day)") +") ORDER BY 1 NULLS FIRST");
+  window(activityQuery,from,now);
+  List<?> activityRows=activityQuery.getResultList();
+  Object[] p=(Object[])activityRows.get(0);
+  var period=new com.englishlearning.features.user.dto.AdminAnalyticsDto.Activity(n(p[1]),n(p[2]),n(p[3]),n(p[4]),money(p[5]));
+  var days=activityRows.stream().skip(1).map(value->{
+   Object[] d=(Object[])value;
+   return new com.englishlearning.features.user.dto.AdminAnalyticsDto.Day(d[0].toString(),n(d[1]),n(d[2]),n(d[3]),n(d[4]),money(d[5]));
+  }).toList();
+  // Each ranked list keeps its own cutoff and tie-breaker.
+  var rankingQuery=em.createNativeQuery("""
+   WITH course_totals AS (
+     SELECT c.id AS course_id,c.name AS course_name,u.id AS teacher_id,u.full_name AS teacher_name,
+            count(*) AS payments,sum(p.final_amount) AS tuition
+     FROM public.payments p JOIN public.enrollments e ON e.id=p.enrollment_id
+     JOIN public.courses c ON c.id=e.course_id JOIN public.users u ON u.id=c.teacher_id
+     WHERE p.status='CONFIRMED' AND p.confirmed_at < :until
+   """+(from==null?"":" AND p.confirmed_at >= :since")+"""
+     GROUP BY c.id,c.name,u.id,u.full_name
+   )
+   (SELECT course_id,course_name,teacher_id,teacher_name,payments,tuition FROM course_totals
+    ORDER BY tuition DESC,course_id LIMIT 21)
+   UNION ALL
+   (SELECT NULL,NULL,teacher_id,teacher_name,sum(payments),sum(tuition) AS tuition FROM course_totals
+    GROUP BY teacher_id,teacher_name ORDER BY tuition DESC,teacher_id LIMIT 21)
+   ORDER BY tuition DESC,course_id NULLS LAST,teacher_id
+   """);
+  window(rankingQuery,from,now);
+  var ranked=((List<?>)rankingQuery.getResultList()).stream().map(value->(Object[])value).toList();
+  var courseRows=ranked.stream().filter(row->row[0]!=null).toList();
+  var teacherRows=ranked.stream().filter(row->row[0]==null).toList();
+  var courses=courseRows.stream().limit(20).map(c->new com.englishlearning.features.user.dto.AdminAnalyticsDto.CourseTuition(new ApiId(n(c[0])),(String)c[1],new ApiId(n(c[2])),(String)c[3],n(c[4]),money(c[5]))).toList();
+  var teachers=teacherRows.stream().limit(20).map(t->new com.englishlearning.features.user.dto.AdminAnalyticsDto.TeacherTuition(new ApiId(n(t[2])),(String)t[3],n(t[4]),money(t[5]))).toList();
+  return new com.englishlearning.features.user.dto.AdminAnalyticsDto(range,"Asia/Ho_Chi_Minh",from,now,totals,period,days,courses,courseRows.size()>20,teachers,teacherRows.size()>20);
  }
  private static long n(Object value){return ((Number)value).longValue();}
  private static com.englishlearning.common.api.ApiMoney money(Object value){return com.englishlearning.common.api.ApiMoney.from(((java.math.BigDecimal)value).setScale(2),"VND");}

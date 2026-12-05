@@ -10,6 +10,16 @@ const first: PublicCourse = {
 const second: PublicCourse = {...first,id:'9007199254740994',name:'Tiếng Anh trong công việc',description:'Giao tiếp với đồng nghiệp.',category:{id:'12',name:'Công việc'},teacher:{id:'22',fullName:'Gia sư Bình'},tuition:{amount:'2000000.50',currency:'VND'},timezone:'Asia/Ho_Chi_Minh'};
 const detail: PublicCourseDetail = {course:second,outline:{introduction:"Luyện giao tiếp trong các cuộc họp trực tuyến, từ lời chào đầu tiên đến lúc thống nhất kế hoạch với đồng nghiệp.",objectives:"Trình bày ý kiến và đặt câu hỏi làm rõ trong cuộc họp.",audience:"Người đi làm thường xuyên trao đổi với đồng nghiệp quốc tế.",requirements:"Có thể giới thiệu bản thân và hiểu câu hỏi đơn giản.",outcomes:"Tóm tắt quyết định và xác nhận các bước tiếp theo bằng tiếng Anh.",stages:[{title:"Cuộc họp",topics:[{title:"Đặt lịch",description:"Thống nhất thời gian."},{title:"Trao đổi ý kiến",description:"Đề xuất phương án và phản hồi ý kiến của đồng nghiệp."}]},{title:"Trình bày kế hoạch",topics:[{title:"Giới thiệu đề xuất",description:"Sắp xếp ý chính thành bài trình bày ngắn."}]}]},rules:[{id:'31',dayOfWeek:2,startTime:'09:00',endTime:'10:30'},{id:'32',dayOfWeek:7,startTime:'14:00',endTime:'15:00'}]};
 const coursePage = (items: PublicCourse[],page=0,hasNext=false) => ({items,page,size:20,hasNext});
+function fixturePage(url: URL, items: PublicCourse[]) {
+ const page = Number(url.searchParams.get('page'));
+ const category = url.searchParams.get('categoryId');
+ const query = url.searchParams.get('q');
+ const normal = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+ const matches = items.filter(course => (!category || category === course.category.id) &&
+   (!query || normal(course.name).includes(normal(query))));
+ return coursePage(matches.slice(page*20,page*20+20),page,matches.length>(page+1)*20);
+}
+
 
 test('closed enrollment is announced in the list and detail without a sign-in action',async({page})=>{
  const closed={...second,enrollmentOpen:false};
@@ -47,10 +57,10 @@ test('@ui-review catalog search, category filters, details and responsive public
  });
  const forbidden: string[]=[];
  await page.route('**/api/v1/**',route=>{
-  const request=route.request();const path=new URL(request.url()).pathname;
+  const request=route.request();const url=new URL(request.url());const path=url.pathname;
   expect(request.method()).toBe('GET');expect(request.headers()['authorization']).toBeUndefined();
   if(path === '/api/v1/public/categories')return route.fulfill({json:{items:[first.category,second.category],page:0,size:100,hasNext:false}});
-  if(path === '/api/v1/public/courses')return route.fulfill({json:coursePage([first,{...second,hasCover:true}])});
+  if(path === '/api/v1/public/courses')return route.fulfill({json:fixturePage(url,[first,{...second,hasCover:true}])});
   if(path === `/api/v1/public/courses/${second.id}/cover`)return route.fulfill({contentType:'image/png',body:Buffer.from(cover,'base64')});
   if(path === `/api/v1/public/courses/${second.id}`)return route.fulfill({json:{...detail,course:{...second,hasCover:true}}});
   forbidden.push(path);return route.abort();
@@ -112,9 +122,9 @@ test('@ui-review catalog search, category filters, details and responsive public
 
 test('Student dashboard discovers courses from sidebar and empty enrollments without changing calendar',async({page})=>{
  await page.route('**/api/v1/**',route=>{
-  const path=new URL(route.request().url()).pathname;
+  const url=new URL(route.request().url());const path=url.pathname;
   if(path === '/api/v1/public/categories')return route.fulfill({json:{items:[first.category,second.category],page:0,size:100,hasNext:false}});
-  if(path === '/api/v1/public/courses')return route.fulfill({json:coursePage([first,second])});
+  if(path === '/api/v1/public/courses')return route.fulfill({json:fixturePage(url,[first,second])});
   if(path.endsWith('/csrf'))return route.fulfill({json:{token:'test-csrf'}});
   if(path === `/api/v1/public/courses/${second.id}`)return route.fulfill({json:detail});
   if(path.endsWith('/login')||path.endsWith('/refresh'))return route.fulfill({json:{accessToken:'test-access',tokenType:'Bearer'}});
@@ -148,18 +158,20 @@ test('Student dashboard discovers courses from sidebar and empty enrollments wit
  if(await toggle.isVisible() && await toggle.getAttribute('aria-expanded')==='false')await toggle.click();
  await page.getByRole('navigation',{name:'Điều hướng học viên',exact:true}).getByRole('link',{name:'Lịch học',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Lịch học của tôi',exact:true})).toBeVisible();
- await expect(page.getByText('Không có buổi học trong ngày này')).toBeVisible();
  await expect(page.getByText('Chưa có buổi học trong kỳ lịch này.',{exact:false})).toBeVisible();
  if(await toggle.isVisible() && await toggle.getAttribute('aria-expanded')==='false')await toggle.click();
  await page.getByRole('navigation',{name:'Điều hướng học viên'}).getByRole('link',{name:'Khám phá khóa học',exact:true}).click();
  await expect(page).toHaveURL(/\/student\/dashboard\/courses$/);
 });
-test('public list paginates forward and back using backend hasNext',async({page})=>{
+test('public list paginates using backend hasNext and searches beyond the current page',async({page},info)=>{
  const pages: string[]=[];
+ const originals=[first,...Array.from({length:19},(_,index)=>({...first,id:String(index+1),name:`Luyện nói ${index+1}`})),second];
+ await page.route('**/api/v1/public/categories?*',route=>route.fulfill({json:{items:[first.category,second.category],page:0,size:100,hasNext:false}}));
  await page.route('**/api/v1/public/courses?*',route=>{
-  const url=new URL(route.request().url());const current=url.searchParams.get('page')!;pages.push(current);
+  const url=new URL(route.request().url());
+  if(!url.searchParams.has('q'))pages.push(url.searchParams.get('page')!);
   expect(url.searchParams.get('size')).toBe('20');
-  return route.fulfill({json:current==='0'?coursePage([first],0,true):coursePage([second],1,false)});
+  return route.fulfill({json:fixturePage(url,originals)});
  });
  await page.goto('/courses');
  await expect(page.getByRole('heading',{name:first.name,exact:true})).toBeVisible();
@@ -171,6 +183,20 @@ test('public list paginates forward and back using backend hasNext',async({page}
  await page.getByRole('button',{name:'Trang trước',exact:true}).click();
  await expect(page.getByRole('heading',{name:first.name,exact:true})).toBeVisible();
  expect(pages).toEqual(['0','1','0']);
+ // This result was absent from the first unfiltered page.
+ const filter=page.getByRole('searchbox',{name:'Tìm khóa học'});
+ await filter.fill('cong viec');
+ await expect(filter).toBeFocused();
+ await expect(page.getByRole('heading',{name:second.name,exact:true})).toBeVisible();
+ await expect(page.locator('main article')).toHaveCount(1);
+ await expect(page).toHaveURL(/q=cong\+viec$/);
+ await page.getByRole('combobox',{name:'Danh mục',exact:true}).selectOption('12');
+ await expect(page.getByRole('heading',{name:second.name,exact:true})).toBeVisible();
+ await expect(page).toHaveURL(/q=cong\+viec&category=12$/);
+ await page.reload();
+ await expect(filter).toHaveValue('cong viec');
+ await expect(page.getByRole('heading',{name:second.name,exact:true})).toBeVisible();
+ await captureReview(page, info, 'catalog-search');
 });
 test('empty public list never substitutes sample Courses',async({page})=>{
  await page.route('**/api/v1/public/courses?*',route=>route.fulfill({json:coursePage([])}));
@@ -181,13 +207,17 @@ test('empty public list never substitutes sample Courses',async({page})=>{
 });
 test('list failure is safe and retries only on explicit action',async({page})=>{
  let calls=0;
+ await page.route('**/api/v1/public/categories?*',route=>route.fulfill({json:{items:[first.category],page:0,size:100,hasNext:false}}));
  await page.route('**/api/v1/public/courses?*',route=>++calls===1?route.fulfill({status:503,json:{code:'COURSE_UNAVAILABLE',message:'private database diagnostic'}}):route.fulfill({json:coursePage([first])}));
  await page.goto('/courses');
- await expect(page.getByRole('main').getByRole('alert')).toHaveText('Chưa thể tải khóa học. Vui lòng thử lại.');
+ const courseAlert=page.getByRole('main').getByRole('alert').filter({hasText:/^Chưa thể tải khóa học\. Vui lòng thử lại\.$/});
+ await expect(courseAlert).toBeVisible();
+ await expect(page.getByRole('option',{name:first.category.name})).toBeAttached();
  await expect(page.getByText('private database diagnostic')).toHaveCount(0);
  await expect(page.locator('main article')).toHaveCount(0);expect(calls).toBe(1);
  await page.getByRole('button',{name:'Thử lại',exact:true}).click();
  await expect(page.getByRole('heading',{name:first.name,exact:true})).toBeVisible();expect(calls).toBe(2);
+ await expect(courseAlert).toHaveCount(0);
 });
 test('unknown and non-public Course IDs show the same safe missing state',async({page})=>{
  await page.route('**/api/v1/public/courses/*',route=>route.fulfill({status:404,json:{code:'COURSE_NOT_FOUND',message:'Course request could not be completed.'}}));
@@ -218,7 +248,7 @@ test('loading state remains visible until public data arrives',async({page})=>{
  let release!: ()=>void;const gate=new Promise<void>(resolve=>{release=resolve;});
  await page.route('**/api/v1/public/courses?*',async route=>{await gate;await route.fulfill({json:coursePage([first])});});
  await page.goto('/courses');
- try { await expect(page.getByRole('status')).toHaveText('Đang tải khóa học…'); }
+ try { await expect(page.getByRole('status').filter({hasText:'Đang tải khóa học…'})).toBeVisible(); }
  finally { release(); }
  await expect(page.getByRole('heading',{name:first.name,exact:true})).toBeVisible();
 });

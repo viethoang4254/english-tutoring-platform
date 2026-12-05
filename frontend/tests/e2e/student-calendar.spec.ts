@@ -11,7 +11,8 @@ test("@student-calendar-review authenticated sessions and schedule changes rende
   await expect(calendar.getByRole("heading", { name: "Giới thiệu bản thân", exact: true })).toBeVisible();
   await expect(calendar.getByText("Tiếng Anh trong công việc", { exact: true })).toBeVisible();
   await expect(calendar.getByText("Gia sư kiểm thử · Buổi 1", { exact: true })).toBeVisible();
-  await expect(calendar.getByText("Múi giờ khóa học: Asia/Ho_Chi_Minh")).toBeVisible();
+  await expect(page.getByText("Giờ Việt Nam (UTC+7)", { exact: true })).toBeVisible();
+  await expect(calendar.locator("time").first()).toHaveText("19:00");
   await expect(page.getByRole("complementary", { name: "Sắp diễn ra" }).getByText("Trao đổi trong cuộc họp", { exact: true })).toBeVisible();
   await expect(page.locator('a[href*="meet.google.com"]')).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Vào lớp" })).toHaveCount(0);
@@ -63,7 +64,7 @@ test("empty enrolled calendar never falls back to demonstrations", async ({ page
   const fixture = await calendarFixture(page);fixture.sessions = [];await openStudentCalendar(page);
   await expect(page.getByText("Chưa có buổi học trong kỳ lịch này.", { exact: false })).toBeVisible();
   await expect(page.getByText("Không có buổi học sắp tới trong kỳ lịch đang xem.", { exact: true })).toBeVisible();
-  await expect(page.getByText("Không có buổi học trong ngày này", { exact: true })).toBeVisible();
+  await expect(page.getByText("Không có buổi học trong ngày này.", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Bản xem trước · Dữ liệu minh họa")).toHaveCount(0);
   await expect(page.locator("#lich-hoc article")).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Xem khóa học của tôi", exact: true })).toHaveAttribute("href", "/student/enrollments");

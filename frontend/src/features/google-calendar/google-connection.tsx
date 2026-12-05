@@ -23,7 +23,7 @@ export function GoogleConnection(){
     dialog.current?.showModal();
     return()=>{document.body.style.overflow=previous;};
   },[expanded]);
-  if(!session||(session.account.role!=="TEACHER"&&session.account.role!=="STUDENT"))return null;
+  if(session?.account.role!=="TEACHER")return null;
   return <><button ref={trigger} className="ui-button ui-button-secondary" aria-haspopup="dialog" onClick={()=>setExpanded(true)}>Kết nối Google Calendar</button>
     <dialog ref={dialog} className={styles.modal} aria-label="Google Calendar" onCancel={event=>{event.preventDefault();close();}} onClick={event=>{
       if(event.target!==event.currentTarget)return;
@@ -79,30 +79,58 @@ export function ConnectionPanel({token,accountId,courseContent}:{token:string;ac
     }catch(e){if(alive.current){if(e instanceof ApiRequestError&&e.status===401)clearSession();else if(e instanceof ApiRequestError && e.code==="GOOGLE_CLEANUP_PENDING")setError("Đang chờ hủy lời mời. Hãy kiểm tra trạng thái đồng bộ, kết nối lại nếu cần, rồi nhấn Ngắt kết nối lần nữa.");else setError("Chưa xác nhận được kết quả kết nối. Tải lại trạng thái trước khi thử lại.");}}
     finally{flight.current=false;if(alive.current)setBusy(false);}
   }
+  const connection = result?.connection;
+  const connectionLabel = connection?.status === "CONNECTED" ? "Đã kết nối"
+    : connection?.status === "CLEANUP_PENDING" ? "Đang hủy lời mời"
+    : connection?.status === "REVOCATION_PENDING" ? "Đang thu hồi quyền"
+    : connection?.status === "UNAVAILABLE" ? "Chưa khả dụng"
+    : connection?.reconnectRequired ? "Cần kết nối lại" : "Chưa kết nối";
+  const latestSync = result?.sync;
+  const showActions = connection && connection.status !== "UNAVAILABLE" && connection.status !== "REVOCATION_PENDING";
   return <section aria-label="Kết nối Google Calendar" className={styles.panel}>
-    <h2><span aria-hidden="true">▦</span> Google Calendar</h2>{!courseContent&&result&&<p>{result.connection.synchronizationAvailable?"Các buổi học đủ điều kiện được đồng bộ vào lịch riêng của ứng dụng.":"Đồng bộ buổi học chưa hoạt động."}</p>}
-    {!courseContent&&result?.connection.synchronizationAvailable&&result.popupReminderMinutes===15&&<p>Khi đồng bộ, mỗi buổi học sẽ có lời nhắc trước 15 phút trong Google Calendar. Hãy bật thông báo lịch trên thiết bị để nhận lời nhắc.</p>}
-    {!courseContent&&callback&&<p role="status">{callback}</p>}
-    {error&&<p role="alert">{error}</p>}
-    {!result&&!error&&<p role="status">Đang tải kết nối…</p>}
-    {result?.connection.status==="UNAVAILABLE"?<p>{messages.UNAVAILABLE}</p>:result?.connection.status==="REVOCATION_PENDING"?<p role="status">{messages.REVOCATION_PENDING}</p>:result&&<>
-      <p>{result.connection.status==="CLEANUP_PENDING"?"Đang hủy lời mời trước khi ngắt kết nối. Sau khi đồng bộ hoàn tất, hãy nhấn Ngắt kết nối lần nữa.":result.connection.status==="CONNECTED"?"Đã kết nối":result.connection.reconnectRequired?"Cần kết nối lại":"Chưa kết nối"}</p>
-      {result.sync&&!courseContent&&<div role="status">
-        <p>{{PENDING:"Đang đồng bộ lịch học",SYNCED:"Đã đồng bộ Google Calendar",FAILED:"Đồng bộ thất bại, vui lòng thử lại",EMPTY:"Chưa có buổi học đủ điều kiện",REVIEW_REQUIRED:"Chưa xác định được lịch Google. Vui lòng liên hệ quản trị viên."}[result.sync.state]}</p>
-        {result.sync.lastSuccess&&<p>Lần đồng bộ gần nhất: {new Intl.DateTimeFormat("vi-VN",{dateStyle:"short",timeStyle:"short"}).format(new Date(result.sync.lastSuccess))}</p>}
-        {(result.sync.pending>0||result.sync.failed>0)&&<p>Đang chờ: {result.sync.pending} · Lỗi: {result.sync.failed}</p>}
-        {result.sync.state==="FAILED"&&(result.connection.synchronizationAvailable||result.connection.status==="CLEANUP_PENDING")&&<button className="ui-button ui-button-secondary" disabled={busy} onClick={()=>void retrySync()}>Thử đồng bộ lại</button>}
+    <header className={styles.header}>
+      <h2>Google Calendar</h2>
+    </header>
+    {!courseContent && callback && !(googleOutcome === "CONNECTED" && connection?.status === "CONNECTED") &&
+      <p role="status" className={styles.message}>{callback}</p>}
+    {error && <p role="alert" className={styles.message}>{error}</p>}
+    {!result && !error && <p role="status">Đang tải kết nối…</p>}
+    {connection && <>
+      <div className={styles.account}>
+        <div><span>Tài khoản Google</span><strong>{connection.email ?? "Chưa có tài khoản"}</strong></div>
+        <span role="status" className={styles.status} data-connected={connection.status === "CONNECTED"}>{connectionLabel}</span>
+      </div>
+      {connection.status === "UNAVAILABLE" && <p>{messages.UNAVAILABLE}</p>}
+      {connection.status === "REVOCATION_PENDING" && <p>Google chưa xác nhận thu hồi quyền truy cập.</p>}
+      {connection.status === "CLEANUP_PENDING" && <p>Sau khi hủy lời mời, nhấn Ngắt kết nối lần nữa.</p>}
+      {!courseContent && connection.status === "CONNECTED" && !connection.synchronizationAvailable &&
+        <p>Đồng bộ buổi học chưa hoạt động.</p>}
+      {!courseContent && latestSync && <div className={styles.sync} role="status">
+        <strong>{{PENDING:"Đang đồng bộ lịch học",SYNCED:"Đã đồng bộ Google Calendar",FAILED:"Đồng bộ thất bại, vui lòng thử lại",EMPTY:"Chưa có buổi học đủ điều kiện",REVIEW_REQUIRED:"Chưa xác định được lịch Google. Vui lòng liên hệ quản trị viên."}[latestSync.state]}</strong>
+        {latestSync.lastSuccess && <p>Lần gần nhất: {new Intl.DateTimeFormat("vi-VN",{dateStyle:"short",timeStyle:"short",timeZone:"Asia/Ho_Chi_Minh"}).format(new Date(latestSync.lastSuccess))}</p>}
+        {(latestSync.pending>0 || latestSync.failed>0) && <p>Đang chờ: {latestSync.pending} · Lỗi: {latestSync.failed}</p>}
+        {latestSync.state === "FAILED" && (connection.synchronizationAvailable || connection.status === "CLEANUP_PENDING") &&
+          <button className="ui-button ui-button-secondary" disabled={busy} onClick={()=>void retrySync()}>Thử đồng bộ lại</button>}
       </div>}
-      {result.connection.email&&<p>Tài khoản Google: {result.connection.email}</p>}
-      {!courseContent&&result.connection.status!=="CLEANUP_PENDING"&&<button className="ui-button ui-button-primary" disabled={busy} onClick={()=>void mutate(false)}>{result.connection.status==="DISCONNECTED"?"Kết nối Google Calendar":"Kết nối lại Google Calendar"}</button>}
-      {!courseContent&&result.connection.status!=="DISCONNECTED"&&(confirmDisconnect?<div className={styles.confirm} role="group" aria-label="Xác nhận ngắt kết nối">
-        <p>Ngắt kết nối tài khoản Google này? Ứng dụng sẽ dừng đồng bộ lịch học của bạn.</p>
-        <button className="ui-button ui-button-secondary" disabled={busy} onClick={()=>void mutate(true).finally(()=>setConfirmDisconnect(false))}>Xác nhận ngắt kết nối</button>
-        <button className="ui-button ui-button-secondary" disabled={busy} onClick={()=>setConfirmDisconnect(false)}>Hủy</button>
-      </div>:<button className="ui-button ui-button-secondary" disabled={busy} onClick={()=>setConfirmDisconnect(true)}>Ngắt kết nối Google Calendar</button>)}
+      {!courseContent && connection.synchronizationAvailable && result?.popupReminderMinutes === 15 &&
+        <p>Lịch của gia sư có lời nhắc trước 15 phút trong Google Calendar.</p>}
     </>}
-    {(!courseContent||error)&&<button className="ui-button ui-button-secondary" disabled={busy} onClick={()=>setAttempt(a=>a+1)}>Tải lại kết nối</button>}
-    {courseContent&&result?.connection.status!=="CONNECTED"&&<p>Quản lý kết nối Google tại <a href="/teacher">Tổng quan gia sư</a>.</p>}
-    {result&&courseContent?.(result.connection.status==="CONNECTED" && result.connection.synchronizationAvailable && !error)}
+    {showActions && !courseContent && confirmDisconnect
+      ? <div className={styles.confirm} role="group" aria-label="Xác nhận ngắt kết nối">
+        <p>Ngắt kết nối sẽ dừng đồng bộ lịch học của bạn.</p>
+        <div className={styles.actions}>
+          <button className="ui-button ui-button-secondary" disabled={busy} onClick={()=>void mutate(true).finally(()=>setConfirmDisconnect(false))}>Xác nhận ngắt kết nối</button>
+          <button className="ui-button ui-button-secondary" disabled={busy} onClick={()=>setConfirmDisconnect(false)}>Hủy</button>
+        </div>
+      </div>
+      : <div className={styles.actions}>
+        {showActions && !courseContent && connection.status !== "CLEANUP_PENDING" &&
+          <button className="ui-button ui-button-primary" disabled={busy} onClick={()=>void mutate(false)}>{connection.status==="DISCONNECTED"?"Kết nối Google Calendar":"Kết nối lại Google Calendar"}</button>}
+        {showActions && !courseContent && connection.status !== "DISCONNECTED" &&
+          <button className="ui-button ui-button-secondary" disabled={busy} onClick={()=>setConfirmDisconnect(true)}>Ngắt kết nối Google Calendar</button>}
+        {(!courseContent || error) && <button className="ui-button ui-button-secondary" disabled={busy} onClick={()=>setAttempt(a=>a+1)}>Tải lại kết nối</button>}
+      </div>}
+    {courseContent && connection?.status !== "CONNECTED" && <p>Quản lý kết nối Google tại <a href="/teacher">Tổng quan gia sư</a>.</p>}
+    {connection && courseContent?.(connection.status === "CONNECTED" && connection.synchronizationAvailable && !error)}
   </section>;
 }

@@ -27,8 +27,8 @@ public class CalendarSyncWorker {
     }
     @Scheduled(fixedDelayString="${app.google-calendar.worker-delay-ms:3000}")
     public void tick() {
-        if(!settings.enabled)return;
-        store.project();
+        if(!settings.enabled || store.reviewNeedsInvitations(settings.invitationsEnabled))return;
+        store.project(settings.invitationsEnabled);
         var destination=store.provision();
         if(destination!=null)provision(destination);
         for(int i=0;i<12;i++){
@@ -47,10 +47,12 @@ public class CalendarSyncWorker {
     }
 
     private void provision(CalendarSyncStore.Destination d) {
+        if(store.reviewBlocks(d)){store.provisioned(d,null,"NEW");return;}
         String token;
         try { token=token(d); }
         catch(GoogleFailure e){store.provisioned(d,null,"NEW");return;}
         try {
+            if(store.reviewBlocks(d)){store.provisioned(d,null,"NEW");return;}
             var response=provider.createCalendar(token,"ELP managed calendar "+d.id());
             var id=response.body().path("id").asText("");
             if(response.success()&&!id.isBlank()&&!id.equals("primary"))store.provisioned(d,id,"READY");
@@ -64,6 +66,10 @@ public class CalendarSyncWorker {
     private void apply(CalendarSyncStore.Job job) {
         try {
             var d=job.dest();
+            JsonNode desired=job.desired()==null?null:json.readTree(job.desired());
+            if(store.reviewBlocksEvent(job,desired,json.createObjectNode(),false)){
+                store.finish(job,"OUTSIDE_REVIEW_SCOPE",false,0);return;
+            }
             String token=job.desired()==null?oauth.workerToken(d,true):token(d);
             if(!store.current(job)){retry(job,"STATE_CHANGED");return;}
             var calendar=provider.calendar(token,d.calendar());
@@ -80,6 +86,10 @@ public class CalendarSyncWorker {
                 current=provider.event(token,d.calendar(),job.event());
             }
             boolean removed=current.status()==410||current.success()&&"cancelled".equals(current.body().path("status").asText(""));
+            if((current.success()||removed||current.status()==404) && store.reviewBlocksEvent(job,desired,
+                    current.status()==404?json.createObjectNode():current.body(),removed)){
+                store.finish(job,"OUTSIDE_REVIEW_SCOPE",false,0);return;
+            }
             if(removed && job.desired()!=null){store.replaceRemovedEvent(job);return;}
             boolean absent=current.status()==404||removed;
             if(!absent&&!current.success()){failure(job,current);return;}
@@ -95,7 +105,7 @@ public class CalendarSyncWorker {
             CalendarTransport.Reply result;
             String etag=current.body().path("etag").asText("");
             boolean invitationEvent = !absent && current.body().path("extendedProperties").path("private").has("elpInvitations");
-            if(invitationEvent && job.desired()!=null && !json.readTree(job.desired()).has("attendees")){
+            if(invitationEvent && desired!=null && !desired.has("attendees")){
                 store.finish(job,"INVITATION_RECONCILIATION_REQUIRED",false,0);return;
             }
             if(job.desired()==null && invitationEvent){
@@ -116,7 +126,7 @@ public class CalendarSyncWorker {
                     }
                     if(!settings.invitationsEnabled && !popupOnly){store.finish(job,"INVITATIONS_DISABLED",false,0);return;}
                 }
-                if(json.readTree(job.desired()).has("attendees")){
+                if(desired.has("attendees")){
                     if(!store.current(job) || (absent && !store.markInvitationInsert(job))){retry(job,"STATE_CHANGED");return;}
                 }
                 if(popupOnly){
@@ -142,8 +152,8 @@ public class CalendarSyncWorker {
         // Free-form course/session titles may themselves contain pasted meeting URLs.
         title=title.replaceAll("(?i)(?:https?://)?meet\\.google\\.com/\\S+","[Google Meet]");
         var day=Instant.ofEpochSecond(data.path("start").asLong()).atZone(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).toLocalDate();
-        String route="TEACHER".equals(data.path("role").asText())?"/teacher/courses/"+data.path("course").asLong():
-            "/student/dashboard/schedule?day="+day+"#session-"+j.session();
+        if (!"TEACHER".equals(data.path("role").asText())) throw new IllegalArgumentException("Invalid calendar owner");
+        String route="/teacher/courses/"+data.path("course").asLong();
         String link=settings.frontend.replaceAll("/$","")+route;
         var payload=new HashMap<String,Object>(Map.of("id",j.event(),"summary",title,"description",link,
             "start",time(data,"start"),"end",time(data,"end"),"reminders",CLASS_REMINDERS,

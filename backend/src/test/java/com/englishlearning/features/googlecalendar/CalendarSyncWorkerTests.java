@@ -11,6 +11,32 @@ import org.junit.jupiter.api.io.TempDir;
 import tools.jackson.databind.json.JsonMapper;
 
 class CalendarSyncWorkerTests {
+    @Test void liveReviewRejectsUnapprovedOrIncompleteGuestListsBeforeSendingUpdates() {
+        var review = new LessonDeliveryReview(11,1,3,2,"organizer@example.invalid","student@example.invalid");
+        var desired = json.createObjectNode();
+        desired.putArray("attendees").add("STUDENT@example.invalid");
+        var remote = json.createObjectNode();
+        assertFalse(review.allowsEvent(desired,remote));
+        desired.put("course",2);
+        assertFalse(review.allowsEvent(desired,remote));
+        desired.put("course",1);
+        assertTrue(review.allowsEvent(desired,remote));
+        remote.putArray("attendees").addObject().put("email","student@example.invalid");
+        assertTrue(review.allowsEvent(desired,remote));
+        remote.withArray("attendees").addObject().put("email","old-guest@example.invalid");
+        assertFalse(review.allowsEvent(desired,remote));
+        remote.remove("attendees");
+        remote.put("attendeesOmitted",true);
+        assertFalse(review.allowsEvent(desired,remote));
+        remote.remove("attendeesOmitted");
+        remote.putArray("attendees").addObject().put("email","student@example.invalid").put("additionalGuests",1);
+        assertFalse(review.allowsEvent(desired,remote));
+        remote.remove("attendees");
+        assertFalse(review.allowsEvent(null,remote));
+        desired.withArray("attendees").add("new-guest@example.invalid");
+        assertFalse(review.allowsEvent(desired,remote));
+        assertThrows(IllegalArgumentException.class,() -> new LessonDeliveryReview(11,1,3,2,"organizer@example.invalid",""));
+    }
     @TempDir java.nio.file.Path folder;
     final JsonMapper json=JsonMapper.builder().build();
     final CalendarSyncStore store=mock(CalendarSyncStore.class);
@@ -19,7 +45,7 @@ class CalendarSyncWorkerTests {
     final CalendarTransport provider=mock(CalendarTransport.class);
     final CalendarSyncStore.Destination destination=new CalendarSyncStore.Destination(UUID.randomUUID(),3,"subject",4,"managed@example.invalid");
     final String desired="""
-        {"course":3,"name":"Test","title":"https://meet.google.com/aaa-bbbb-ccc","role":"STUDENT","number":2,
+        {"course":3,"name":"Test","title":"https://meet.google.com/aaa-bbbb-ccc","role":"TEACHER","number":2,
          "start":1793511000,"end":1793514600,"timezone":"America/New_York"}
         """;
     final CalendarSyncStore.Job job=new CalendarSyncStore.Job(destination,7,"a12345",1,UUID.randomUUID(),desired,1);
@@ -39,6 +65,22 @@ class CalendarSyncWorkerTests {
         worker.tick();
         verify(store).provisioned(destination,null,"UNCERTAIN");
         verify(provider,times(1)).createCalendar(anyString(),anyString());
+    }
+    @Test void reviewGuardChecksRemoteRecipientsBeforeAnyProviderWrite() throws Exception {
+        var args=(tools.jackson.databind.node.ObjectNode)json.readTree(desired);
+        args.putArray("attendees").add("paid@example.invalid");
+        var invite=new CalendarSyncStore.Job(destination,job.session(),job.event(),2,UUID.randomUUID(),args.toString(),1);
+        var remote=Map.of("id",job.event(),"attendees",java.util.List.of(Map.of("email","other@example.invalid")),
+                "extendedProperties",Map.of("private",Map.of("elpDestination",destination.id().toString())));
+        when(store.claim()).thenReturn(invite).thenReturn(null);
+        when(store.current(invite)).thenReturn(true);
+        when(provider.event("synthetic",destination.calendar(),job.event())).thenReturn(reply(200,remote));
+        when(store.reviewBlocksEvent(eq(invite),eq(args),eq(json.valueToTree(remote)),eq(false))).thenReturn(true);
+        worker.tick();
+        verify(store).finish(invite,"OUTSIDE_REVIEW_SCOPE",false,0);
+        verify(provider).calendar("synthetic",destination.calendar());
+        verify(provider).event("synthetic",destination.calendar(),job.event());
+        verifyNoMoreInteractions(provider);
     }
     @Test void eventTimeoutRecoversSameIdAndUsesConditionalUpdate()throws Exception {
         when(store.claim()).thenReturn(job,null,job,null);
@@ -77,21 +119,21 @@ class CalendarSyncWorkerTests {
         verify(store).finish(invitation,null,false,0);
     }
 
-    @Test void vietnamClassHasOnePersonalPopupForEitherConnectedOwner() {
+    @Test void vietnamClassHasOneOrganizerPopupAndStudentJobsCannotBuildEvents() {
         var start=java.time.OffsetDateTime.parse("2026-11-26T17:00:00+07:00");
         var end=start.plusMinutes(90);
-        for (String role : java.util.List.of("TEACHER","STUDENT")) {
-            var data=(tools.jackson.databind.node.ObjectNode)json.readTree(desired);
-            data.put("role",role).put("start",start.toEpochSecond()).put("end",end.toEpochSecond()).put("timezone","Asia/Ho_Chi_Minh");
-            var scheduled=new CalendarSyncStore.Job(destination,job.session(),job.event(),2,UUID.randomUUID(),data.toString(),1);
-            var event=worker.event(scheduled);
-            assertEquals(Map.of("dateTime",start.toInstant().toString(),"timeZone","Asia/Ho_Chi_Minh"),event.get("start"));
-            assertEquals(Map.of("dateTime",end.toInstant().toString(),"timeZone","Asia/Ho_Chi_Minh"),event.get("end"));
-            assertEquals(Map.of("useDefault",false,"overrides",java.util.List.of(Map.of("method","popup","minutes",15))),event.get("reminders"));
-            assertFalse(event.containsKey("attendees"));
-            assertFalse(event.toString().contains("meet.google.com"));
-            if (role.equals("STUDENT")) assertTrue(event.get("description").toString().endsWith("/student/dashboard/schedule?day=2026-11-26#session-7"));
-        }
+        var data=(tools.jackson.databind.node.ObjectNode)json.readTree(desired);
+        data.put("start",start.toEpochSecond()).put("end",end.toEpochSecond()).put("timezone","Asia/Ho_Chi_Minh");
+        var scheduled=new CalendarSyncStore.Job(destination,job.session(),job.event(),2,UUID.randomUUID(),data.toString(),1);
+        var event=worker.event(scheduled);
+        assertEquals(Map.of("dateTime",start.toInstant().toString(),"timeZone","Asia/Ho_Chi_Minh"),event.get("start"));
+        assertEquals(Map.of("dateTime",end.toInstant().toString(),"timeZone","Asia/Ho_Chi_Minh"),event.get("end"));
+        assertEquals(Map.of("useDefault",false,"overrides",java.util.List.of(Map.of("method","popup","minutes",15))),event.get("reminders"));
+        assertFalse(event.containsKey("attendees"));
+        assertFalse(event.toString().contains("meet.google.com"));
+        data.put("role","STUDENT");
+        var legacy=new CalendarSyncStore.Job(destination,job.session(),job.event(),2,UUID.randomUUID(),data.toString(),1);
+        assertThrows(IllegalArgumentException.class,()->worker.event(legacy));
     }
 
     @org.junit.jupiter.params.ParameterizedTest
@@ -261,7 +303,7 @@ class CalendarSyncWorkerTests {
         var earlier=Instant.parse("2030-11-03T05:30:00Z");
         var later=Instant.parse("2030-11-03T06:30:00Z");
         var data=new java.util.HashMap<String,Object>();
-        data.put("name","DST");data.put("course",3);data.put("number",1);data.put("role","STUDENT");
+        data.put("name","DST");data.put("course",3);data.put("number",1);data.put("role","TEACHER");
         data.put("timezone","America/New_York");data.put("start",earlier.getEpochSecond());data.put("end",later.getEpochSecond());
         var dst=new CalendarSyncStore.Job(destination,8,"b12345",1,UUID.randomUUID(),json.writeValueAsString(data),1);
         var event=worker.event(dst);

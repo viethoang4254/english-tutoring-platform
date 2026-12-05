@@ -52,7 +52,7 @@ test('@ui-review calendar selection, navigation and enrolled states are responsi
   await signIn(page);
   await expect(page.getByRole('heading',{name:/Xin chào, Nguyễn Minh Anh/})).toBeVisible();
   await expect(page.getByText('Bản xem trước · Dữ liệu minh họa')).toHaveCount(0);
-  await expect(page.locator('[data-dashboard-account]')).toHaveCount(0);
+  await expect(page.locator('[data-dashboard-account] summary')).toHaveAccessibleName("Tài khoản");
   await expect(page.getByRole('group',{name:'Các ngày trong tháng'})).toHaveCount(0);
   await expect(page.getByRole('region',{name:'Kết nối Google Calendar',exact:true})).toHaveCount(0);
   await expect(page.locator('summary').filter({hasText:'Kết nối Google Calendar'})).toHaveCount(0);
@@ -64,7 +64,7 @@ test('@ui-review calendar selection, navigation and enrolled states are responsi
   await expect(calendar.getByRole('heading',{name:'Giới thiệu bản thân',exact:true})).toBeVisible();
   await expect(calendar.getByRole('button',{name:'Vào lớp'})).toHaveCount(0);
   await expect(calendar.getByRole('link',{name:'Xem khóa học'})).toHaveAttribute('href','/student/dashboard/courses/42');
-  await expect(calendar.getByRole('heading',{name:'Lịch học của tôi',exact:true})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Lịch học của tôi',exact:true})).toBeVisible();
   await calendar.getByRole('button',{name:/20 tháng 10.*2 buổi học/}).click();
   await expect(calendar.getByRole('heading',{name:'Trao đổi trong cuộc họp'})).toBeVisible();
   await expect(calendar.getByRole('heading',{name:'Hội thoại theo tình huống'})).toBeVisible();
@@ -72,7 +72,7 @@ test('@ui-review calendar selection, navigation and enrolled states are responsi
   await expect(calendar.locator('article').getByText('Đã hủy',{exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Tháng sau',exact:true}).click();
   await expect(calendar.getByRole('heading',{name:'tháng 11 năm 2026',exact:true})).toBeVisible();
-  await expect(page.getByText('Không có buổi học trong ngày này')).toBeVisible();
+  await expect(page.getByText('Chưa có buổi học trong kỳ lịch này.', {exact:false})).toBeVisible();
   await page.getByRole('button',{name:'Tháng trước',exact:true}).click();
   await page.getByRole('button',{name:'Hôm nay',exact:true}).click();
   await expect(calendar.getByRole('button',{pressed:true})).toHaveAttribute('aria-current','date');

@@ -17,24 +17,17 @@ public class GoogleStore {
     public GoogleStore(ObjectProvider<JdbcTemplate> jdbc,ObjectProvider<PlatformTransactionManager> manager){this.jdbc=jdbc;this.manager=manager;}
     public <T>T transaction(Supplier<T> work){return new TransactionTemplate(manager.getObject()).execute(tx->work.get());}
     public void lock(long user){jdbc.getObject().queryForObject("SELECT id FROM public.users WHERE id=? FOR UPDATE",Long.class,user);}
+    public void lockTeacher(long user){
+        if(jdbc.getObject().queryForList("SELECT id FROM public.users WHERE id=? AND role='TEACHER' FOR UPDATE",Long.class,user).isEmpty())
+            throw new GoogleFailure("DENIED");
+    }
     // Called inside the mutation transaction. Both reads bypass the JPA persistence context.
     public void lockEligible(long user){
         var db=jdbc.getObject();
-        var rows=db.query("SELECT id,role,locked,email_verified,student_login_without_verification FROM public.users WHERE id=? FOR UPDATE",
-            (rs,n)->new com.englishlearning.features.user.service.AccountSnapshot(rs.getLong("id"),
-                com.englishlearning.features.user.entity.User.Role.valueOf(rs.getString("role")),rs.getBoolean("locked"),
-                rs.getBoolean("email_verified"),rs.getBoolean("student_login_without_verification")),user);
-        if(rows.isEmpty())throw new GoogleFailure("DENIED");
-        var account=rows.get(0);
-        if(account.locked())throw new GoogleFailure("DENIED");
-        switch(account.role()){
-            case STUDENT -> {if(!account.loginEligible())throw new GoogleFailure("DENIED");}
-            case TEACHER -> {
-                var approvals=db.queryForList("SELECT id FROM public.teacher_applications WHERE teacher_id=? AND status='APPROVED' ORDER BY id LIMIT 1 FOR SHARE",Long.class,user);
-                if(approvals.isEmpty())throw new GoogleFailure("DENIED");
-            }
-            default -> throw new GoogleFailure("DENIED");
-        }
+        if(db.queryForList("SELECT id FROM public.users WHERE id=? AND role='TEACHER' AND NOT locked FOR UPDATE",Long.class,user).isEmpty())
+            throw new GoogleFailure("DENIED");
+        if(db.queryForList("SELECT id FROM public.teacher_applications WHERE teacher_id=? AND status='APPROVED' ORDER BY id LIMIT 1 FOR SHARE",Long.class,user).isEmpty())
+            throw new GoogleFailure("DENIED");
     }
     public record Connection(String subject,String email,String scopes,String ciphertext,String keyId,String status,long version,Instant connectedAt) {
         @Override public String toString(){return "GoogleConnection[redacted]";}

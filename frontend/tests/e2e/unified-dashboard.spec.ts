@@ -51,25 +51,40 @@ for(const status of ["PENDING","REJECTED"])test(`${status} Teacher retains onboa
  await navigate(page,"Cài đặt tài khoản");await expect(page.locator("#change-password summary")).toBeVisible();
  await page.goto("/teacher/courses");await expect(page).toHaveURL(/\/login\?next=/);
 });
-for(const [role,protectedPath] of [["STUDENT","/student/dashboard"],["TEACHER","/teacher/courses"],["ADMIN","/admin/dashboard"]]) test(`@branded-login ${role} logout opens the public login and protects the dashboard`,async({page})=>{
+for(const [role,protectedPath,profilePath] of [["STUDENT","/student/dashboard","/account"],["TEACHER","/teacher/courses","/teacher/settings"],["ADMIN","/admin/dashboard","/admin/dashboard?section=account"]]) test(`@branded-login ${role} logout opens the public login and protects the dashboard`,async({page})=>{
  await signIn(page,role);
- await menu(page);
+ const menu=page.locator("[data-dashboard-account]");
+ const account=menu.locator("summary");
+ await expect(account).toHaveAccessibleName("Tài khoản");
+ await expect(account).toHaveText("");
+ await expect(account.locator("svg")).toBeVisible();
+ await account.focus();
+ await page.keyboard.press("Enter");
+ const profile=menu.getByRole("link",{name:"Hồ sơ và bảo mật",exact:true});
+ await expect(profile).toHaveAttribute("href",profilePath);
+ await page.keyboard.press("Tab");
+ await expect(profile).toBeFocused();
+ await page.keyboard.press("Escape");
+ await expect(account).toBeFocused();
+ await expect(menu).not.toHaveAttribute("open");
+ await page.keyboard.press("Space");
  const [logout] = await Promise.all([
   page.waitForResponse(r=>r.request().method()==="POST"&&new URL(r.url()).pathname==="/api/v1/auth/logout"),
-  page.getByRole("button",{name:"Đăng xuất",exact:true}).filter({visible:true}).click(),
+  menu.getByRole("button",{name:"Đăng xuất",exact:true}).click(),
  ]);
  expect(logout.status()).toBe(204);
  await expect(page).toHaveURL(/\/login$/);
  const login=page.locator("main.public-login");
  await expect(login.getByRole("button",{name:"Đăng nhập",exact:true})).toBeVisible();
- await expect(login.locator(".login-welcome")).toContainText("Tiếng Anh Cùng Gia Sư");
+ await expect(login.locator(".login-welcome img")).toHaveAttribute("alt","Tiếng Anh Cùng Gia Sư");
+ await expect(login.locator(".login-welcome img")).toHaveAttribute("src","/brand/logo-full-v6.svg");
  await expect(page.getByRole("banner")).toBeVisible();
  await expect(page.locator("[data-dashboard-layout]")).toHaveCount(0);
  await page.goto(protectedPath);await expect(page).toHaveURL(/\/login\?next=/);
 });
 test("Student has its own shell for enrollment and profile, without Teacher menus",async({page})=>{
  await signIn(page,"STUDENT");
- await expect(page.locator("[data-dashboard-account]")).toHaveCount(0);
+ await expect(page.locator("[data-dashboard-account] summary")).toBeVisible();
  await expect(page).toHaveURL(/\/student\/dashboard$/);
  await expect(page.getByRole("heading",{level:1,name:"Tổng quan",exact:true})).toBeVisible();
  await menu(page);
@@ -83,6 +98,6 @@ test("Student has its own shell for enrollment and profile, without Teacher menu
  await accountPanel(page,"Hồ sơ cá nhân");
  await accountPanel(page,"Đổi mật khẩu");
  expect(accountNavigations).toBe(0);
- await expect(page.locator("[data-dashboard-account]")).toHaveCount(0);
+ await expect(page.locator("[data-dashboard-account] summary")).toBeVisible();
 
 });

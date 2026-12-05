@@ -79,7 +79,7 @@ function DashboardView({ profile, children }: { profile: Profile } & PanelProps)
   const {logout, loggingOut}=useSession();const router=useRouter();
   useEffect(()=>{if(pathname==="/student/dashboard" && (window.location.hash==="#lich-hoc" || new URLSearchParams(window.location.search).has("day")))router.replace("/student/dashboard/schedule"+window.location.search+window.location.hash);},[pathname,router]);
   const inEnrollments=pathname==="/student/enrollments";
-  return <DashboardLayout showAccountMenu={false} title={inSchedule?"Lịch học":inProfile?"Hồ sơ và cài đặt":inCatalog?"Khám phá khóa học":inEnrollments?"Khóa học của tôi":"Tổng quan"} roleLabel="Không gian học viên" accountHref={profilePath} navigationLabel="Điều hướng học viên" busy={loggingOut} onLogout={()=>void logout()} navigation={<>
+  return <DashboardLayout title={inSchedule?"Lịch học":inProfile?"Hồ sơ và cài đặt":inCatalog?"Khám phá khóa học":inEnrollments?"Khóa học của tôi":"Tổng quan"} roleLabel="Không gian học viên" accountHref={profilePath} navigationLabel="Điều hướng học viên" busy={loggingOut} onLogout={()=>void logout()} navigation={<>
     <Link href="/student/dashboard" aria-current={!children?"page":undefined}>Tổng quan</Link>
     <Link href="/student/enrollments" aria-current={inEnrollments?"page":undefined}>Khóa học của tôi</Link>
     <Link href={catalogPath} aria-current={inCatalog?"page":undefined}>Khám phá khóa học</Link>
@@ -88,7 +88,7 @@ function DashboardView({ profile, children }: { profile: Profile } & PanelProps)
   </>}>
     <div className={styles.workspaceContent}>
       {children ?? <>
-      <header className={styles.welcome}><div><p className={styles.eyebrow}>KHÔNG GIAN HỌC VIÊN</p><h1>Xin chào, {profile.fullName} <span aria-hidden="true">✦</span></h1></div><Link className={styles.profileLink} href={profilePath}>Hồ sơ của tôi ↗</Link></header>
+      <header className={styles.welcome}><div><p className={styles.eyebrow}>KHÔNG GIAN HỌC VIÊN</p><h1>Xin chào, {profile.fullName}</h1></div><Link className={styles.profileLink} href={profilePath}>Hồ sơ của tôi ↗</Link></header>
       <nav className={styles.quickActions} aria-label="Truy cập nhanh"><Link className="ui-button ui-button-primary" href="/student/enrollments">Khóa học của tôi</Link><Link className="ui-button ui-button-secondary" href="/student/dashboard/schedule">Lịch học</Link><Link className="ui-button ui-button-secondary" href={catalogPath}>Khám phá khóa học</Link></nav>
       <StudentCalendar overview />
       </>}

@@ -8,6 +8,7 @@ import { studentLoginReturn } from "../auth/login-return";
 import { authorized, safeMessage, type Account, type Onboarding } from "../auth/browser-api";
 import { ApiRequestError } from "../../lib/api";
 import { AccountWorkspace } from "../auth/account-workspace";
+import { AuthLayout } from "../auth/auth-page";
 import { StudentEnrollments } from "../enrollment/student-enrollments";
 import { TeacherAccounts } from "../receiving/teacher-accounts";
 import { TeacherAccountSettings } from "./teacher-account-settings";
@@ -58,7 +59,8 @@ export function TeacherDashboard({ children }: { children: ReactNode }) {
     void check(); return () => {active=false;};
   }, [session, attempt, clearSession]); // Eligibility is session-scoped; every protected API still rechecks current authority.
   if(!session && path !== "/account") return <main className={styles.gate} role="status">Đang chuyển đến trang đăng nhập…</main>;
-  if(!session) return <main className={styles.gate}>{(message||hadSession)&&<p role="status">{message || "Phiên đăng nhập đã kết thúc. Vui lòng đăng nhập lại."}</p>}<AccountWorkspace /></main>;
+  if(!session) return <AuthLayout view="login"><AccountWorkspace dedicatedLogin
+    initialMessage={message || (hadSession ? "Phiên đăng nhập đã kết thúc. Vui lòng đăng nhập lại." : "")} /></AuthLayout>;
   if(session.account.role!=="TEACHER" && path.startsWith("/teacher"))return <main className={styles.gate}><h1>Chưa thể mở không gian gia sư</h1><p role="alert">Tài khoản này không có quyền truy cập trang gia sư.</p><Link href={session.account.role==="ADMIN"?"/admin/dashboard":"/student/dashboard"}>Về bảng điều khiển</Link></main>;
   const section=search.get("section");
   const enrollmentPage = path === "/student/enrollments";

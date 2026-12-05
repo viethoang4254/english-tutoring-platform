@@ -34,7 +34,7 @@ class GoogleCalendarHttpTests extends AuthenticationHttpTestSupport {
         return new Csrf(cookie,mapper.readTree(response.getContentAsString()).path("csrfToken").asText());
     }
     @Test void syncIsCsrfProtectedOwnerScopedAndRejectsClientSelectedIdentity()throws Exception {
-        account(Role.STUDENT,false);
+        account(Role.TEACHER,false);
         mvc.perform(read()).andExpect(status().isOk()).andExpect(jsonPath("$.popupReminderMinutes").doesNotExist());
         var token=googleCsrf();
         when(google.status(1)).thenReturn(new GoogleService.Status("CONNECTED","fixture@example.invalid",false,null,true));
@@ -62,8 +62,17 @@ class GoogleCalendarHttpTests extends AuthenticationHttpTestSupport {
         verify(sync,times(1)).retry(anyLong());
     }
     @Test void studentCannotRequestTeacherInvitationsEvenWithValidCsrf()throws Exception {
-        account(Role.STUDENT,false);
+        account(Role.TEACHER,false);
         var token=googleCsrf();
+        account(Role.STUDENT,false);
+        mvc.perform(read()).andExpect(status().isForbidden());
+        for(String action:java.util.List.of("/connect","/sync")){
+            mvc.perform(csrf(post(api()+path+action).secure(true).header("Authorization","Bearer access"),token))
+                .andExpect(status().isForbidden());
+        }
+        mvc.perform(csrf(delete(api()+path).secure(true).header("Authorization","Bearer access"),token))
+            .andExpect(status().isForbidden());
+        verify(google,never()).start(anyLong());verify(google,never()).disconnect(anyLong());verify(sync,never()).retry(anyLong());
         mvc.perform(csrf(post(api()+path+"/courses/3/invitations").secure(true).header("Authorization","Bearer access"),token))
             .andExpect(status().isForbidden());
         mvc.perform(get(api()+path+"/courses/3/overview").secure(true).header("Authorization","Bearer access"))
@@ -89,7 +98,7 @@ class GoogleCalendarHttpTests extends AuthenticationHttpTestSupport {
         verify(sync).requestInvitations(1,3);
     }
     @Test void csrfAndBearerRequiredForBothMutations()throws Exception{
-        account(Role.STUDENT,false);var token=googleCsrf();when(google.start(1)).thenReturn(new GoogleService.Started("https://accounts.google.com/o/oauth2/v2/auth","synthetic-binding"));
+        account(Role.TEACHER,false);var token=googleCsrf();when(google.start(1)).thenReturn(new GoogleService.Started("https://accounts.google.com/o/oauth2/v2/auth","synthetic-binding"));
         mvc.perform(post(api()+path+"/connect").secure(true).header("Authorization","Bearer access")).andExpect(status().isForbidden());
         mvc.perform(csrf(post(api()+path+"/connect").secure(true).header("Origin",origin()).header("Authorization","Bearer access"),token))
             .andExpect(status().isOk()).andExpect(jsonPath("$.browserBinding").doesNotExist()).andExpect(jsonPath("$.refreshToken").doesNotExist())

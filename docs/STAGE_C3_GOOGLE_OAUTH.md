@@ -1,11 +1,11 @@
 # Stage C3 Google Calendar account connection
 
-Students and approved Teachers can authorize a personal Google account from their calendar or account screen. The application keeps its existing password and JWT login. Connection status names the verified Google email and shows whether reconnection is required. Session synchronization remains future C4 work.
+The current workflow permits only eligible Teachers to authorize Google from their dashboard Overview. Historical Student connections remain stored and inactive. Password/JWT login is independent. Connection status names the verified Google email and shows whether reconnection is required. The sections below record the original C3 implementation.
 
 ## Manual configuration
 
 1. In a separate Google Cloud development project, enable the Google Calendar API. Configure the Google Auth Platform consent screen, audience and test users. Request only `openid`, `email` and `https://www.googleapis.com/auth/calendar.app.created`.
-2. Create a **Web application** OAuth client. Register the backend callback exactly, including scheme, port and path. Local development uses `http://localhost:8081/api/v1/integrations/google-calendar/callback`. Deployment requires HTTPS. Set the intended frontend as the first configured browser allowed origin. Use the same site for frontend and backend cookies.
+2. Create a **Web application** OAuth client. Register the exact callback for the browser API origin. The main preview uses `http://127.0.0.1:8081/api/v1/integrations/google-calendar/callback`; the Windows package uses the same path on `http://localhost:8081`. Use the corresponding hostname for the frontend and its first configured browser allowed origin. Deployment requires HTTPS.
 3. Provide the following values to the backend process through its secure launcher. Never put secret values in Next.js variables, Git, console output or a shared example file.
 
 | Backend variable | Value |

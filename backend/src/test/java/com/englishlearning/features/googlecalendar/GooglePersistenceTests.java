@@ -28,13 +28,15 @@ class GooglePersistenceTests {
         var beans=new StaticListableBeanFactory();beans.addBean("jdbc",jdbc);beans.addBean("tx",new DataSourceTransactionManager(ds));
         store=new GoogleStore(beans.getBeanProvider(JdbcTemplate.class),beans.getBeanProvider(PlatformTransactionManager.class));
         sync=new CalendarSyncStore(beans.getBeanProvider(JdbcTemplate.class));
-        owner=insert("owner@example.invalid");other=insert("other@example.invalid");
+        long admin=insert("reviewer@example.invalid");
+        jdbc.update("UPDATE users SET role='ADMIN' WHERE id=?",admin);
+        owner=teacher("owner@example.invalid");other=teacher("other@example.invalid");
     }
     @Test void workerLeaseIsExclusiveAndOldCompletionCannotOverwriteLatestRevision() throws Exception {
         var grant=new GoogleProvider.Grant("worker-test","worker@example.invalid",GoogleSettings.SCOPE,"synthetic");
         long version=begin(owner,"worker-state");
         assertTrue(store.save(owner,version,grant,"cipher","key"));
-        store.transaction(()->{sync.project();return null;});
+        store.transaction(()->{sync.project(true);return null;});
         var dest=store.transaction(sync::provision);
         assertNotNull(dest);
         sync.provisioned(dest,"managed@example.invalid","READY");
@@ -82,6 +84,12 @@ class GooglePersistenceTests {
         }
     }
     long insert(String email){return jdbc.queryForObject("INSERT INTO users(email,password_hash,full_name,role,email_verified,locked,created_at,updated_at) VALUES (?,'unused','Synthetic','STUDENT',true,false,now(),now()) RETURNING id",Long.class,email);}
+    long teacher(String email){
+        long teacher=insert(email);
+        jdbc.update("UPDATE users SET role='TEACHER',email_verified=false WHERE id=?",teacher);
+        jdbc.update("INSERT INTO teacher_applications(teacher_id,specialization,teaching_experience,introduction,status,submitted_at,reviewed_at,reviewed_by,created_at,updated_at) SELECT ?,'Fixture','Fixture','Fixture','APPROVED',now(),now(),id,now(),now() FROM users WHERE email='reviewer@example.invalid'",teacher);
+        return teacher;
+    }
     @BeforeEach void clear(){jdbc.update("DELETE FROM google_calendar_oauth_intents");jdbc.update("DELETE FROM google_calendar_connections");}
     long begin(long user,String state){return store.transaction(()->{store.lock(user);long version=store.advance(user);store.intent(state,user,"binding","encrypted-verifier","key","nonce",version);return version;});}
     @Test void intentIsSingleUseBoundToBrowserAndHasNoRecoverableVerifierAfterConsumption(){
@@ -116,20 +124,14 @@ class GooglePersistenceTests {
     }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings={"student-lock","teacher-approval","eligible","competing-lock"})
+    @org.junit.jupiter.params.provider.ValueSource(strings={"teacher-lock","teacher-approval","eligible","competing-lock"})
     void finalizationUsesCurrentLockedRows(String scenario)throws Exception {
-        boolean teacher=scenario.equals("teacher-approval");
-        long actor=insert(scenario+"@example.invalid");
-        if(teacher){
-            jdbc.update("UPDATE users SET role='TEACHER', email_verified=false WHERE id=?",actor);
-            long admin=insert("reviewer@example.invalid");
-            jdbc.update("UPDATE users SET role='ADMIN' WHERE id=?",admin);
-            jdbc.update("INSERT INTO teacher_applications(teacher_id,specialization,teaching_experience,introduction,status,submitted_at,reviewed_at,reviewed_by,created_at,updated_at) VALUES (?,'Fixture','Fixture','Fixture','APPROVED',now(),now(),?,now(),now())",actor,admin);
-        }
+        boolean removeApproval=scenario.equals("teacher-approval");
+        long actor=teacher(scenario+"@example.invalid");
         var settings=GoogleTestSettings.create(folder);
         var accounts=mock(CurrentAccountService.class);
         // Deliberately stale preflight snapshot throughout the request.
-        when(accounts.findById(actor)).thenReturn(java.util.Optional.of(new AccountSnapshot(actor,teacher?Role.TEACHER:Role.STUDENT,false,!teacher,false,teacher)));
+        when(accounts.findById(actor)).thenReturn(java.util.Optional.of(new AccountSnapshot(actor,Role.TEACHER,false,false,false,true)));
         var provider=mock(GoogleProvider.class);
         var entered=new CountDownLatch(1);var resume=new CountDownLatch(1);
         when(provider.authorize(anyString(),anyString(),anyString())).thenAnswer(call->call.getArgument(0));
@@ -149,10 +151,10 @@ class GooglePersistenceTests {
         try{
             var callback=pool.submit(()->service.complete(started.authorizationUrl(),started.browserBinding(),"code",null));
             assertTrue(entered.await(10,TimeUnit.SECONDS));
-            if(scenario.equals("student-lock"))jdbc.update("UPDATE users SET locked=true WHERE id=?",actor);
-            if(teacher)jdbc.update("UPDATE teacher_applications SET status='REJECTED',rejection_reason='Fixture' WHERE teacher_id=?",actor);
+            if(scenario.equals("teacher-lock"))jdbc.update("UPDATE users SET locked=true WHERE id=?",actor);
+            if(removeApproval)jdbc.update("UPDATE teacher_applications SET status='REJECTED',rejection_reason='Fixture' WHERE teacher_id=?",actor);
             resume.countDown();
-            if(teacher||scenario.equals("student-lock")){
+            if(removeApproval||scenario.equals("teacher-lock")){
                 var failure=assertThrows(ExecutionException.class,()->callback.get(10,TimeUnit.SECONDS));
                 assertEquals("DENIED",assertInstanceOf(GoogleFailure.class,failure.getCause()).code);
                 assertEquals("DISCONNECTED",store.connection(actor).status());assertNull(store.connection(actor).ciphertext());
@@ -177,7 +179,7 @@ class GooglePersistenceTests {
         var crypto=new GoogleCrypto(settings);
         var provider=mock(GoogleProvider.class);
         var accounts=mock(CurrentAccountService.class);
-        for(long id:new long[]{owner,other})when(accounts.findById(id)).thenReturn(java.util.Optional.of(new AccountSnapshot(id,Role.STUDENT,false,true,true,false)));
+        for(long id:new long[]{owner,other})when(accounts.findById(id)).thenReturn(java.util.Optional.of(new AccountSnapshot(id,Role.TEACHER,false,false,false,true)));
         when(provider.authorize(anyString(),anyString(),anyString())).thenAnswer(call->call.getArgument(0));
         when(provider.exchange(anyString(),anyString(),anyString())).thenAnswer(call->new GoogleProvider.Grant("subject","synthetic@example.test","scope","token-"+call.getArgument(0)));
         var service=new GoogleService(settings,crypto,provider,store,accounts,mock(TeacherBusinessEligibility.class));

@@ -26,7 +26,7 @@ class PublicCourseHttpTests extends AuthenticationHttpTestSupport {
         new PublicCourseDto.Teacher(new ApiId(3),"Teacher"),LocalDate.of(2030,1,1),"Asia/Ho_Chi_Minh",10,true,false),
         null,10,open?now.plusSeconds(60):now,0,true,"970436");}
     @Test void anonymousListUsesDefaultsAndSafeMoneyAndIds() throws Exception {
-        when(courseRepository.publicList(0,20,null,now)).thenReturn(List.of(row()));
+        when(courseRepository.publicList(0,20,null,"",now)).thenReturn(List.of(row()));
         mvc.perform(get("/api/v1/public/courses")).andExpect(status().isOk())
             .andExpect(jsonPath("$.items[0].id").value("9007199254740993"))
             .andExpect(jsonPath("$.items[0].tuition.amount").value("250000.00"))
@@ -61,13 +61,25 @@ class PublicCourseHttpTests extends AuthenticationHttpTestSupport {
         verify(courseRepository,never()).rules(anyLong());
     }
     @Test void paginationUsesLookaheadAndSupportsMaximumSize() throws Exception {
-        when(courseRepository.publicList(2,1,2L,now)).thenReturn(List.of(row(),row()));
+        when(courseRepository.publicList(2,1,2L,"",now)).thenReturn(List.of(row(),row()));
         mvc.perform(get("/api/v1/public/courses?page=2&size=1&categoryId=2")).andExpect(status().isOk())
             .andExpect(jsonPath("$.items.length()").value(1)).andExpect(jsonPath("$.hasNext").value(true))
             .andExpect(jsonPath("$.page").value(2));
         mvc.perform(get("/api/v1/public/courses?size=100")).andExpect(status().isOk())
             .andExpect(jsonPath("$.items.length()").value(0));
-        verify(courseRepository).publicList(0,100,null,now);
+        verify(courseRepository).publicList(0,100,null,"",now);
+    }
+    @Test void textAndCategoryReachTheRepositoryTogetherOnEveryPage() throws Exception {
+        when(courseRepository.publicList(0,1,2L,"dien dat",now)).thenReturn(List.of(row(),row(false)));
+        when(courseRepository.publicList(1,1,2L,"dien dat",now)).thenReturn(List.of(row(false)));
+        mvc.perform(get("/api/v1/public/courses").param("q"," DIỄN   ĐẠT ").param("categoryId","2").param("size","1"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.hasNext").value(true))
+            .andExpect(jsonPath("$.items[0].enrollmentOpen").value(true));
+        mvc.perform(get("/api/v1/public/courses").param("q","dien dat").param("categoryId","2").param("size","1").param("page","1"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.page").value(1))
+            .andExpect(jsonPath("$.hasNext").value(false)).andExpect(jsonPath("$.items[0].enrollmentOpen").value(false));
+        mvc.perform(get("/api/v1/public/courses").param("q","a".repeat(161))).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/v1/public/courses").param("q","x","y")).andExpect(status().isBadRequest());
     }
     @Test void invalidQueriesIdsAndGetBodiesAreRejected() throws Exception {
         for(String query:List.of("page=-1","size=0","size=101","page=2147483647&size=100",
@@ -87,7 +99,7 @@ class PublicCourseHttpTests extends AuthenticationHttpTestSupport {
         verifyNoInteractions(courseRepository);
     }
     @Test void databaseFailureIsSanitized() throws Exception {
-        when(courseRepository.publicList(0,20,null,now)).thenThrow(new org.springframework.dao.DataAccessResourceFailureException("private database details"));
+        when(courseRepository.publicList(0,20,null,"",now)).thenThrow(new org.springframework.dao.DataAccessResourceFailureException("private database details"));
         var response=mvc.perform(get("/api/v1/public/courses")).andExpect(status().isServiceUnavailable())
             .andExpect(jsonPath("$.code").value("COURSE_UNAVAILABLE")).andReturn().getResponse().getContentAsString();
         assertFalse(response.contains("private database details"));

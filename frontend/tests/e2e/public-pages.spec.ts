@@ -20,6 +20,11 @@ test("@public-pages public navigation and contact validation, failure and confir
     return route.fulfill({status:401,json:{code:"AUTHENTICATION_REQUIRED",message:"Authentication required"}});
   });
   await page.goto("/about");
+  const brand = page.getByRole("link",{name:"Nền tảng gia sư tiếng Anh — Trang chủ",exact:true});
+  const headerLogo = page.locator("header").getByRole("link",{name:"Nền tảng gia sư tiếng Anh — Trang chủ",exact:true}).locator("img:visible");
+  await expect(brand).toHaveCount(2);
+  await expect(headerLogo).toHaveAttribute("src",(page.viewportSize()?.width ?? 1440)<=760?"/brand/logo-icon-v6.svg":"/brand/logo-full-v6.svg");
+  await expect(page.locator('head link[rel="icon"]')).toHaveAttribute("href","/brand/logo-icon-v6.svg");
   await expect(page.getByRole("heading",{level:1})).toHaveText("Về chúng tôi");
   await expect(page.getByRole("link",{name:"Khám phá khóa học",exact:true})).toHaveAttribute("href","/courses");
   await expect(page.locator('a[href="/become-a-teacher"]')).toHaveCount(0);
@@ -31,6 +36,15 @@ test("@public-pages public navigation and contact validation, failure and confir
   }
   await expect(page.locator("footer").getByRole("link",{name:"Giới thiệu",exact:true})).toHaveAttribute("href","/about");
   await captureReview(page,info,"about");
+  await page.goto("/account");
+  await expect(page.getByRole("heading",{name:"Đăng nhập",exact:true})).toBeVisible();
+  await expect(page.getByRole("banner").locator("img[src^='/brand/']:visible")).toHaveAttribute("src",
+    (page.viewportSize()?.width ?? 1440)<=760?"/brand/logo-icon-v6.svg":"/brand/logo-full-v6.svg");
+  await expect(page.getByRole("contentinfo").locator("img[src^='/brand/']:visible")).toBeVisible();
+  await expect(page.getByRole("link",{name:"Quên mật khẩu?"})).toHaveAttribute("href","/forgot-password");
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+  await captureReview(page,info,"anonymous-account");
+  await page.goto("/about");
   await page.getByRole('link',{name:'Khám phá khóa học',exact:true}).click();
   await expect(page).toHaveURL(/\/courses$/);
   await page.goto('/about');

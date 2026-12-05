@@ -55,14 +55,29 @@ The backend process enables OAuth, disables sync and disables migrations. The fr
 
 ### Browser consent steps
 
-1. Open http://localhost:3000/login in a normal browser and log in as an existing TEST Student. Verify the intended application account before connecting.
-2. Open the account page and expand Kết nối Google Calendar. The disconnected panel should be available; synchronization must say it is not active.
+1. Sign in as an approved TEST Teacher. The Windows package uses `http://localhost:3000`. The main Sydney preview uses `http://127.0.0.1:3003`.
+2. Open **Tổng quan → Kết nối Google Calendar**. Check the current connection and synchronization status.
 3. Click Kết nối Google Calendar. **This is the point where the user personally selects their allowlisted Google test account and grants consent on Google's real website.** Do not automate consent or share Google passwords.
-4. Google returns through http://localhost:8081/api/v1/integrations/google-calendar/callback. The application should return to /account with its allowlisted result query, restore only the initiating application account and show the connected Google email.
+4. In Google Auth Platform → Clients, register the exact authorized redirect URI for the browser API host. The main preview requires `http://127.0.0.1:8081/api/v1/integrations/google-calendar/callback`. Keep `http://localhost:8081/api/v1/integrations/google-calendar/callback` for the Windows package. Configure the backend with the matching URI and the preview's exact first frontend origin. The callback cookie is host-only, and the return marker belongs to the initiating frontend origin.
 5. Reload connection status to verify persistence. No secondary calendar or events should be created with sync disabled.
-6. Log out and repeat in a separate browser profile for the approved TEST Teacher, using their own Google test account. Do not reuse a Google subject already connected to another local user.
+6. In a separate Student browser, open **Lịch học**. The schedule, refresh and authorized Join action work without Google consent. Students have no Calendar connection controls.
 7. Consent denial should display an error and not install a connection. Invalid/replayed return state must not restore another account. Do not open the callback manually as a substitute for the flow.
 
+
+### Guarded live-review startup
+
+The `calendar-recipient-review` Spring profile restricts the Calendar and lesson-reminder workers to one organizer, one lesson and one recipient. The normal Sydney launcher leaves external workers off. For an approved live run, configure all six values in the backend-only process environment:
+
+| Variable | Value to pin |
+|---|---|
+| `APP_REVIEW_TEACHER_ID` | Approved course owner |
+| `APP_REVIEW_COURSE_ID` | Exact approved course containing the lesson |
+| `APP_REVIEW_SESSION_ID` | Existing scheduled lesson |
+| `APP_REVIEW_STUDENT_ID` | Sole eligible Student approved for delivery |
+| `APP_REVIEW_ORGANIZER_EMAIL` | Teacher's approved, verified Google connection address |
+| `APP_REVIEW_RECIPIENT_EMAIL` | Student's approved registered address |
+
+Set `SPRING_PROFILES_ACTIVE=calendar-recipient-review` in the launcher before enabling delivery. The profile requires all six values. Historical participants, aliases and other current Google guests must never receive a review notification. A changed roster or address blocks the review. A separately approved mail account or recipient-restricted relay, `SMTP_FROM`, and `APP_SESSION_REMINDER_SITE_ORIGIN` are needed for the Student email. Configure credentials only in a protected local profile. The existing loopback origin works only on the preview computer. Verify the active profile and flags on the launched process before observing real delivery. Return to the normal delivery-disabled configuration after the agreed window.
 
 ## Demo bootstrap design requiring completion
 
@@ -77,9 +92,9 @@ Then create/recover category and owned course Tiếng Anh giao tiếp thực t�
 ## Controlled acceptance procedure (not executed)
 
 1. Read Teacher and Student calendar endpoints over a bounded 62-day range, follow pagination, and verify the same three session IDs. Before payment confirmation verify Student exclusion and denied Join access.
-2. Manually consent in separate Student/Teacher browser sessions; scripts must never automate consent or collect Google passwords.
-3. Only after a separate enablement approval set sync true in the TEST launcher configuration. The prepared launcher intentionally hardcodes false.
-4. Verify separate app-managed calendars, exactly one event per session, safe application links, no raw Meet URLs, no attendee/payment secrets. Google UI or an approved server-side verifier must inspect actual event IDs; frontend status alone is insufficient.
+2. The owning Teacher personally grants OAuth consent. Students participate using their registered platform addresses.
+3. Before enabling external delivery, inventory the connected Teachers, all eligible future sessions and actual recipients. Obtain explicit approval for this scope. Sync, attendee invitations and SMTP reminders have separate switches.
+4. Verify one Teacher-owned event per session. An ACTIVE Student with confirmed payment receives an invitation with a protected website link. The event hides the guest list and disables guest edits and further invitations. Check the organizer popup configuration, the Calendar invitation, the separate 15-minute reminder email and actual receipt independently.
 5. Save event IDs, reschedule one session using expected timestamps, verify same event IDs/new times. Cancel another and verify removal. Repeat status reads to check no duplicates.
 6. Verify unrelated/unauthorized accounts cannot Join; cancelled sessions cannot Join. Revoke enrollment access and verify removal while credentials remain usable.
 7. Exercise disconnect/reconnect and document residual remote calendar limitations. Do not reset UNCERTAIN provisioning blindly.

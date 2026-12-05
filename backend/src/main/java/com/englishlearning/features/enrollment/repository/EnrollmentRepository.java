@@ -14,7 +14,7 @@ public class EnrollmentRepository {
     private final EntityManager em;
     public EnrollmentRepository(EntityManager em) { this.em = em; }
     public record Course(long teacherId, String status, BigDecimal tuition, int capacity) {}
-    public record RosterRow(ApiId enrollmentId, ApiId studentId, String studentDisplayName,
+    public record RosterRow(ApiId enrollmentId, ApiId studentId, String studentDisplayName, String studentEmail,
                             String status, Instant enrolledAt, String paymentStatus, boolean attendanceEligible) {}
     public static final String FIRST_START = "SELECT min(scheduled_start_at) FROM public.sessions WHERE course_id=";
     public static final String OCCUPIED = "SELECT count(*) FROM public.enrollments WHERE course_id=";
@@ -107,7 +107,7 @@ public class EnrollmentRepository {
     }
     public List<RosterRow> roster(long actor,long course,int page,int size,String status) {
         var q=em.createNativeQuery("""
-            SELECT e.id,e.student_id,u.full_name,e.status,e.enrolled_at,p.status,
+            SELECT e.id,e.student_id,u.full_name,u.email,e.status,e.enrolled_at,p.status,
                    (u.role='STUDENT' AND NOT u.locked AND e.status='ACTIVE'
                     AND c.status='PUBLISHED' AND COALESCE(p.status='CONFIRMED',false))
             FROM public.enrollments e JOIN public.courses c ON c.id=e.course_id
@@ -118,7 +118,13 @@ public class EnrollmentRepository {
             """+(status==null?"":" AND e.status=:status")+" ORDER BY e.id DESC")
                 .setParameter("actor",actor).setParameter("course",course);
         if(status!=null) q.setParameter("status",status);
-        return ((List<?>)q.setFirstResult(Math.multiplyExact(page,size)).setMaxResults(size+1).getResultList()).stream().map(value->{Object[] r=(Object[])value;return new RosterRow(new ApiId(((Number)r[0]).longValue()),new ApiId(((Number)r[1]).longValue()),(String)r[2],(String)r[3],instant(r[4]),(String)r[5],(Boolean)r[6]);}).toList();
+        return ((List<?>)q.setFirstResult(Math.multiplyExact(page,size)).setMaxResults(size+1).getResultList())
+                .stream().map(value -> {
+                    Object[] row = (Object[]) value;
+                    return new RosterRow(new ApiId(((Number) row[0]).longValue()),
+                            new ApiId(((Number) row[1]).longValue()), (String) row[2], (String) row[3],
+                            (String) row[4], instant(row[5]), (String) row[6], (Boolean) row[7]);
+                }).toList();
     }
 
     public long create(long actor,long course,Instant deadline,Instant now) {

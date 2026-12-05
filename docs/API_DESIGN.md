@@ -599,13 +599,17 @@ Enrollment mutation and grants no protected participation.
 ### TASK-011A — Public Course backend (implemented; CI pending)
 
 This approved slice supersedes the deferred route/visibility statement above for
-Course list/detail only. Public Teacher search, Course search/filtering and frontend
-integration remain deferred.
+Course list/detail only. The catalog supports category and keyword
+filters for published Courses. A separate public Teacher search remains deferred.
 
 - `GET /api/v1/public/courses`: anonymous access; `page=0`, `size=20` defaults,
   `page >= 0`, `1 <= size <= 100`, integer offset at most `2147483647`.
   Unknown/duplicate query parameters, malformed numbers and GET bodies are rejected.
   Only `PUBLISHED` Courses; deterministic Course ID ascending order.
+  Optional `categoryId` and `q` filters apply together before pagination. The query
+  accepts up to 160 UTF-16 code units. Every whitespace-separated term must
+  match the public name, description, Teacher name or category, ignoring case and
+  Vietnamese diacritics. A blank query leaves the listing unfiltered.
   Response: `{items: [PublicCourse], page, size, hasNext}` (one-row lookahead).
 - `GET /api/v1/public/courses/{courseId}`: anonymous access; positive decimal ID;
   response `{course: PublicCourse, rules: [{id, dayOfWeek, startTime, endTime}]}`.
@@ -1145,7 +1149,7 @@ remain proposals requiring review. BR-ENR-001 governs state transitions.
 | GET /api/v1/student/enrollments/{enrollmentId} | No query | Own detail only. |
 | POST /api/v1/student/enrollments/{enrollmentId}/renew | No body/query | Revalidate and reuse expired PENDING; no implicit renewal. |
 | POST /api/v1/student/enrollments/{enrollmentId}/cancel | No body/query | Own PENDING cancellation; repeated cancellation returns existing result without overwriting history. |
-| GET /api/v1/teacher/courses/{courseId}/enrollments | page, size, optional status | Eligible owning Teacher roster; exact personal-data fields require privacy review. |
+| GET /api/v1/teacher/courses/{courseId}/enrollments | page, size, optional status | Eligible owning Teacher roster includes `studentEmail` from the registered account. The response uses `Cache-Control: no-store`. |
 | POST /api/v1/student/enrollments/{enrollmentId}/payments | No body/query or client amount/account/status | TASK-022C: 201 new or 200 existing valid pending Payment; immutable exact-discount/HALF_UP snapshot, deadline equals reservation. See TASK-022C.md; implementation pending CI. |
 | GET /api/v1/student/payments/{paymentId} | No query | Own Payment status and required transfer instructions, not provider secrets. |
 | GET /api/v1/student/payments/{paymentId}/qr-image | No body/query | TASK-022C: own unexpired pending Payment PNG from its stored payload; no-store. |
@@ -1910,7 +1914,7 @@ This approved C3 scope supersedes the previous single-organization OAuth assumpt
 
 | Method/path (under `/api/v1`) | Contract |
 |---|---|
-| GET `/integrations/google-calendar` | Authenticated eligible Student/Teacher; safe `connection` object plus masked `csrfToken`. No credentials. |
+| GET `/integrations/google-calendar` | Authenticated, unlocked, approved Teacher. Returns the owner's connection status and masked CSRF token. Student and Admin accounts receive 403. |
 | POST `/integrations/google-calendar/connect` | Same eligibility plus dedicated cookie/header CSRF; empty body/query. Returns Google `authorizationUrl`, sets short-lived HttpOnly browser-binding cookie. |
 | GET `/integrations/google-calendar/callback` | No JWT required; single-use state/browser intent establishes the local user. Validates code/identity/scopes, then 303 to configured frontend `/account?googleCalendar=<fixed-result>`. |
 | DELETE `/integrations/google-calendar` | Owner from JWT, CSRF required; immediately removes local credentials, then attempts revocation. Returns `disconnected` and `remoteRevoked`. |
@@ -1921,9 +1925,9 @@ A disconnect commits REVOCATION_PENDING, erases local credentials and retains th
 
 ## Stage C4 personal calendar synchronization
 
-The owner status GET may include sync.state, pending, failed and lastSuccess. An eligible connected Student or Teacher may POST /api/v1/integrations/google-calendar/sync with the integration CSRF token to retry exhausted work (202). See [implementation and operations](STAGE_C4_CALENDAR_SYNC.md).
+The owner status GET may include sync.state, pending, failed and lastSuccess. An eligible connected Teacher may POST /api/v1/integrations/google-calendar/sync with the integration CSRF token to retry exhausted work (202). The worker automatically reconciles future lessons and their eligible attendees when synchronization and invitations are enabled. Students use the in-app schedule and receive invitations at their registered email address. Historical Student OAuth records remain dormant.
 
-When the connection reports `synchronizationAvailable: true`, the updated backend also returns `popupReminderMinutes: 15` at the top level. This describes the policy on synchronized events. Receipt of a device notification is outside this API.
+When the connection reports `synchronizationAvailable: true`, the backend returns `popupReminderMinutes: 15` for the organizer's event. The independently enabled SMTP worker checks current Student eligibility before sending a lesson reminder. Neither flag proves delivery to a device or inbox.
 
 ### Admin Batch 1 CRUD extension (hosted verification pending)
 

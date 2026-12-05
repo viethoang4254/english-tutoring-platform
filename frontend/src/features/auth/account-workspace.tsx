@@ -196,7 +196,7 @@ export function AccountWorkspace({ initialView = "login", modal = false, dedicat
       <div hidden={embeddedPanel !== "settings" && activePanel !== "password"}><ChangePassword session={session} /></div>
 
       {session.account.role === "ADMIN" && session.account.emailVerified && activePanel === "reviews" &&
-        <AdminApplications session={session} busy={busy} run={run} />}
+        <AdminApplications session={session} busy={busy} run={run} message={message} />}
       {session.account.role === "TEACHER" && !ready && activePanel === "teacher" && <p role="status">Đang kiểm tra hồ sơ gia sư. <button disabled={busy} onClick={() => void run(() => loadStatus(session))}>Kiểm tra lại</button></p>}
       {session.account.role === "TEACHER" && ready && !teaching && <section hidden={activePanel !== "teacher"} className={dashboard.card}>
         <h2>Hồ sơ đăng ký gia sư</h2>

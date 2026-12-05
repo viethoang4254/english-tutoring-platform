@@ -87,7 +87,7 @@ jobs:
         working-directory: frontend
       - run: npm run lint
         working-directory: frontend
-      - run: node --test --test-concurrency=1 tests/api.spec.ts tests/browser-api.spec.ts tests/vi.spec.ts tests/session-input.spec.ts tests/receiving.spec.ts tests/drive-links.spec.ts
+      - run: node --test --test-concurrency=1 tests/api.spec.ts tests/browser-api.spec.ts tests/vi.spec.ts tests/session-input.spec.ts tests/receiving.spec.ts tests/drive-links.spec.ts tests/deployment-config.spec.mjs
         working-directory: frontend
       - run: npm run build
         working-directory: frontend
@@ -144,7 +144,7 @@ jobs:
         env:
           TASK009_EXPECTED_TESTS: '118'
       - run: python ci/task009/run.py resources
-      - name: Teacher and Student Google OAuth acceptance
+      - name: Teacher OAuth and Student Calendar isolation acceptance
         run: npx playwright test --config=playwright.task009.config.ts tests/e2e/google-calendar.spec.ts
         working-directory: frontend
         env:
@@ -153,7 +153,7 @@ jobs:
         working-directory: frontend
         run: npx playwright test --config=playwright.task009.config.ts tests/e2e/calendar-sync.spec.ts
         env:
-          TASK009_EXPECTED_TESTS: '20'
+          TASK009_EXPECTED_TESTS: '14'
       - name: Protected meeting access (14 cases)
         run: npx playwright test --config=playwright.task009.config.ts tests/e2e/meeting-access.spec.ts
         working-directory: frontend
@@ -502,14 +502,14 @@ jobs:
         env:
           TASK009_EXPECTED_TESTS: '10'
           TASK009_UI_IMAGES: ${{ runner.temp }}/google-review
-      - name: Verify Teacher and Student Google connection PNGs
+      - name: Verify Teacher connection and Student Calendar isolation PNGs
         if: ${{ !cancelled() }}
         shell: python
         run: |
           import os, pathlib, struct
           root = pathlib.Path(os.environ['RUNNER_TEMP']) / 'google-review'
           for page in ('teacher-google-disconnected', 'teacher-google-return', 'teacher-google-connected',
-                       'student-google-optional-disconnected', 'student-google-optional-connected', 'student-google-return'):
+                       'student-schedule-disconnected', 'student-schedule-connected', 'student-google-return-denied'):
               for viewport, width in (('desktop', 1440), ('mobile', 390)):
                   data = (root / f'{page}-{viewport}.png').read_bytes()
                   assert data[:8] == b'\x89PNG\r\n\x1a\n'
@@ -528,16 +528,15 @@ jobs:
         working-directory: frontend
         run: npx playwright test --config=playwright.task009.config.ts --grep @calendar-sync-review
         env:
-          TASK009_EXPECTED_TESTS: '12'
+          TASK009_EXPECTED_TESTS: '6'
           TASK009_UI_IMAGES: ${{ runner.temp }}/calendar-sync-review
-      - name: Verify Teacher and Student Calendar synchronization PNGs
+      - name: Verify Teacher Calendar synchronization PNGs
         if: ${{ !cancelled() }}
         shell: python
         run: |
           import os, pathlib, struct
           root = pathlib.Path(os.environ['RUNNER_TEMP']) / 'calendar-sync-review'
-          for page in ('teacher-sync-synced', 'teacher-sync-pending', 'teacher-sync-failed',
-                       'student-sync-synced', 'student-sync-pending', 'student-sync-failed'):
+          for page in ('teacher-sync-synced', 'teacher-sync-pending', 'teacher-sync-failed'):
               for viewport, width in (('desktop', 1440), ('mobile', 390)):
                   data = (root / f'{page}-{viewport}.png').read_bytes()
                   assert data[:8] == b'\x89PNG\r\n\x1a\n'

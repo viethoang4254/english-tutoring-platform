@@ -19,7 +19,7 @@ class GoogleServiceTests {
         var settings=GoogleTestSettings.create(folder);crypto=new GoogleCrypto(settings);store=mock(GoogleStore.class);provider=mock(GoogleProvider.class);
         accounts=mock(CurrentAccountService.class);teachers=mock(TeacherBusinessEligibility.class);
         when(store.transaction(any())).thenAnswer(call->((Supplier<?>)call.getArgument(0)).get());
-        when(accounts.findById(1L)).thenReturn(Optional.of(new AccountSnapshot(1L,Role.STUDENT,false,false,true,false)));
+        when(accounts.findById(1L)).thenReturn(Optional.of(new AccountSnapshot(1L,Role.TEACHER,false,false,false,true)));
         service=new GoogleService(settings,crypto,provider,store,accounts,teachers);state=crypto.secret();binding=crypto.secret();
     }
     void intent(){
@@ -28,12 +28,12 @@ class GoogleServiceTests {
     }
     GoogleStore.Connection connection(String subject,String status,long version){return new GoogleStore.Connection(subject,"synthetic@example.test","openid email "+GoogleSettings.SCOPE,
         crypto.encrypt("original-refresh","refresh:1:"+subject),"test-1",status,version,java.time.Instant.now());}
-    @Test void studentAndApprovedUnverifiedTeacherCanStartButOtherRolesCannot(){
+    @Test void onlyAnApprovedEligibleTeacherCanStart(){
         when(store.advance(1)).thenReturn(2L);when(provider.authorize(anyString(),anyString(),anyString())).thenReturn("https://accounts.google.com/o/oauth2/v2/auth");
         assertNotNull(service.start(1));verify(store).lockEligible(1);
         when(accounts.findById(1L)).thenReturn(Optional.of(new AccountSnapshot(1L,Role.TEACHER,false,false,false,true)));
         assertNotNull(service.start(1));verify(teachers,atLeastOnce()).requireEligible(1L);
-        for(var account:List.of(new AccountSnapshot(1L,Role.ADMIN,false,true,false,false),new AccountSnapshot(1L,Role.STUDENT,true,true,true,false),new AccountSnapshot(1L,Role.TEACHER,false,false,false,false))){
+        for(var account:List.of(new AccountSnapshot(1L,Role.STUDENT,false,true,true,false),new AccountSnapshot(1L,Role.ADMIN,false,true,false,false),new AccountSnapshot(1L,Role.STUDENT,true,true,true,false),new AccountSnapshot(1L,Role.TEACHER,false,false,false,false))){
             when(accounts.findById(1L)).thenReturn(Optional.of(account));assertThrows(GoogleFailure.class,()->service.start(1));
         }
     }
@@ -95,14 +95,16 @@ class GoogleServiceTests {
         assertThrows(GoogleFailure.class,()->service.workerToken(owner,true));
         verifyNoInteractions(provider);
     }
-    @Test void cleanupCanRemoveAFormerStudentsEventsButCannotMintCreationAccess(){
+    @Test void historicalStudentGrantsRemainDormantEvenForCleanupAndOutstandingCallbacks(){
         var owner=new CalendarSyncStore.Destination(java.util.UUID.randomUUID(),1,"subject",2,"calendar");
         when(store.connection(1)).thenReturn(connection("subject","CONNECTED",2));
         when(accounts.findById(1L)).thenReturn(Optional.of(new AccountSnapshot(1L,Role.STUDENT,true,true,false,false)));
-        when(provider.refresh("original-refresh")).thenReturn("synthetic-access");
         assertThrows(GoogleFailure.class,()->service.workerToken(owner,false));
-        assertEquals("synthetic-access",service.workerToken(owner,true));
-        verify(store).lock(1);verify(store,never()).lockEligible(1);
+        assertThrows(GoogleFailure.class,()->service.workerToken(owner,true));
+        intent();
+        assertThrows(GoogleFailure.class,()->service.complete(state,binding,"code",null));
+        verifyNoInteractions(provider);
+
     }
     @Test void statusIsOwnerScopedAndContainsNoCredentials(){
         when(store.connection(1)).thenReturn(connection("subject","CONNECTED",2));var result=service.status(1);

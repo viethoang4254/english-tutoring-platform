@@ -95,7 +95,7 @@ for(const action of ["approve","reject"] as const)test(`Admin ${action} rechecks
     return route.fulfill({json:{teacherId:"1",account:{...account,reviewStatus:decided?(action==="approve"?"APPROVED":"REJECTED"):"PENDING",selectionStatus:decided&&action==="approve"?"ACTIVE":"INACTIVE"},reviewedBy:decided?"2":null,reviewedAt:decided?account.createdAt:null,rejectionReason:decided&&action==="reject"?"Thông tin không khớp":null}});
   });
   await adminQueue(page);await page.getByRole("link",{name:"Xem hồ sơ 9"}).click();
-  await expect(page.getByText("Số tài khoản: 00001234")).toBeVisible();
+  await expect(page.getByRole("region",{name:"Tài khoản nhận tiền",exact:true}).getByText("00001234",{exact:true})).toBeVisible();
   await page.getByRole("button",{name:"Xem ảnh QR riêng tư"}).click();
   const img=page.getByRole("img",{name:"Ảnh QR ngân hàng đã nộp"});await expect(img).toHaveAttribute("src",/^blob:/);
   const url=await img.getAttribute("src");await page.getByRole("button",{name:"Ẩn ảnh QR"}).click();
@@ -107,7 +107,7 @@ for(const action of ["approve","reject"] as const)test(`Admin ${action} rechecks
   await expect(page.getByText(action==="approve"?"Đã phê duyệt · Đang sử dụng":"Đã từ chối · Không được chọn")).toBeVisible();expect(posts).toBe(1);
   expect(await page.evaluate(()=>[localStorage,sessionStorage].every(s=>!JSON.stringify(s).includes("00001234")))).toBe(true);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-  await page.getByRole("link",{name:"Danh sách chờ"}).click();await expect(page.getByText("Không có hồ sơ chờ trên trang này.")).toBeVisible();
+  await page.getByRole("button",{name:"Đóng chi tiết"}).click();await expect(page.getByText("Không có hồ sơ chờ trên trang này.")).toBeVisible();
 });
 for(const status of [401,403] as const)test(`Admin queue handles HTTP ${status}`,async({page})=>{
   await login(page,"ADMIN",r=>denied(r,status));await adminQueue(page);
@@ -123,7 +123,7 @@ test("Concurrent decision conflict refreshes review without replay",async({page}
   });
   await adminQueue(page);await page.getByRole("link",{name:"Xem hồ sơ 9"}).click();
   await page.getByRole("button",{name:"Phê duyệt",exact:true}).click();await page.getByRole("button",{name:"Xác nhận phê duyệt"}).click();
-  await expect(page.getByRole("main").getByRole("alert")).toContainText("Trạng thái hồ sơ đã thay đổi");await expect(page.getByText("Lý do từ chối: Thông tin sai")).toBeVisible();expect(posts).toBe(1);
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("Trạng thái hồ sơ đã thay đổi");await expect(page.getByRole("region",{name:"Lịch sử xét duyệt"})).toContainText("Thông tin sai");expect(posts).toBe(1);
 });
 test("Teacher loses access and private submission controls disappear on 403",async({page})=>{
   await login(page,"TEACHER",r=>denied(r,403));await teacherPanel(page,"Tài khoản nhận tiền");
@@ -338,7 +338,7 @@ test("Admin paginates the pending queue and reloads it after approving the final
   await page.getByRole("link",{name:"Xem hồ sơ 21",exact:true}).click();
   await page.getByRole("button",{name:"Phê duyệt",exact:true}).click();await page.getByRole("button",{name:"Xác nhận phê duyệt",exact:true}).click();
   await expect(page.getByText("Đã phê duyệt · Đang sử dụng",{exact:true})).toBeVisible();expect(posts).toBe(1);
-  await page.getByRole("link",{name:"Danh sách chờ",exact:true}).click();
+  await page.getByRole("button",{name:"Đóng chi tiết",exact:true}).click();
   await expect(page.getByRole("link",{name:/^Xem hồ sơ /})).toHaveCount(20);
   await expect(page.getByRole("link",{name:"Xem hồ sơ 21",exact:true})).toHaveCount(0);
   await expect(page.getByRole("button",{name:"Trang sau",exact:true})).toBeDisabled();

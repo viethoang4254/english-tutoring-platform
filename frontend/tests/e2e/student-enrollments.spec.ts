@@ -57,8 +57,8 @@ async function setup(page: Page, options: { role?: string; entry?: string; remem
     return calls;
   }
   if (!options.role) {
-    await expect(page.locator("[data-dashboard-account]")).toHaveCount(0);
     await expect(page).toHaveURL(/\/student\/dashboard$/);
+    await expect(page.locator("[data-dashboard-account] summary")).toBeVisible();
     await expect(page.getByRole("heading",{name:/Xin chào,/})).toBeVisible();
     await expect(page.locator("[data-dashboard-layout]")).toBeVisible();
     const toggle = page.locator('[data-dashboard-toggle]');

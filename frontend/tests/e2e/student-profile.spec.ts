@@ -8,11 +8,12 @@ for(const role of ['STUDENT','TEACHER']) for(const status of [200,400,401,403,50
  else if(path.endsWith('/profile')){expect(r.headers().authorization).toBe('Bearer access');if(r.method()==='PATCH'){writes.push(r.postDataJSON());await new Promise(resolve=>setTimeout(resolve,100));if(status===200){profile={...profile,...r.postDataJSON(),phone:'+84912345678'};await route.fulfill({json:profile});}else await route.fulfill({status,json:{code:status===503?'PROFILE_UNAVAILABLE':'INVALID_REQUEST',message:'PRIVATE'}});}else{lookup++;await route.fulfill({json:profile});}}else await route.fulfill({status:204});});
  let initialLookups=0;
  await test.step('profile-login',async()=>{
-  await page.goto('/account');await expect(page.getByRole('contentinfo')).toHaveCount(0);await page.getByLabel('Email',{exact:true}).fill('student@example.test');await page.getByLabel('Mật khẩu',{exact:true}).fill('password');await page.getByRole('button',{name:'Đăng nhập',exact:true}).click();
+  await page.goto('/account');await expect(page.getByRole('contentinfo')).toBeVisible();await page.getByLabel('Email',{exact:true}).fill('student@example.test');await page.getByLabel('Mật khẩu',{exact:true}).fill('password');await page.getByRole('button',{name:'Đăng nhập',exact:true}).click();
  });
  await test.step('profile-navigation',async()=>{
   if(role==='STUDENT'){await expect(page).toHaveURL(/\/student\/dashboard$/);}
   await accountPanel(page,'Hồ sơ cá nhân');
+  await expect(page.getByRole('contentinfo')).toHaveCount(0);
  });
  await test.step('profile-discard',async()=>{
   await expect(page.getByText('Chưa có tên người dùng')).toBeVisible();await expect(page.getByText('Chưa cung cấp',{exact:false})).toBeVisible();initialLookups=lookup;await page.getByRole('button',{name:'Chỉnh sửa thông tin'}).click();await page.getByLabel('Họ và tên',{exact:true}).fill('Discard');await page.getByRole('button',{name:'Hủy',exact:true}).click();expect(writes).toHaveLength(0);

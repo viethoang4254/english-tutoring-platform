@@ -32,11 +32,11 @@ public class GoogleCalendarSecurity {
             .sessionManagement(s->s.sessionCreationPolicy(SessionCreationPolicy.STATELESS)).requestCache(c->c.disable())
             .formLogin(c->c.disable()).httpBasic(c->c.disable()).logout(c->c.disable())
             .authorizeHttpRequests(a->a.requestMatchers(org.springframework.http.HttpMethod.GET,GoogleSettings.PATH+"/callback").permitAll()
-                .requestMatchers(org.springframework.http.HttpMethod.GET,GoogleSettings.PATH).hasAnyRole("STUDENT","TEACHER")
-                .requestMatchers(org.springframework.http.HttpMethod.POST,GoogleSettings.PATH+"/connect",GoogleSettings.PATH+"/sync").hasAnyRole("STUDENT","TEACHER")
+                .requestMatchers(org.springframework.http.HttpMethod.GET,GoogleSettings.PATH).hasRole("TEACHER")
+                .requestMatchers(org.springframework.http.HttpMethod.POST,GoogleSettings.PATH+"/connect",GoogleSettings.PATH+"/sync").hasRole("TEACHER")
                 .requestMatchers(org.springframework.http.HttpMethod.GET,GoogleSettings.PATH+"/courses/*/invitations",GoogleSettings.PATH+"/courses/*/overview").hasRole("TEACHER")
                 .requestMatchers(org.springframework.http.HttpMethod.POST,GoogleSettings.PATH+"/courses/*/invitations").hasRole("TEACHER")
-                .requestMatchers(org.springframework.http.HttpMethod.DELETE,GoogleSettings.PATH).hasAnyRole("STUDENT","TEACHER").anyRequest().denyAll())
+                .requestMatchers(org.springframework.http.HttpMethod.DELETE,GoogleSettings.PATH).hasRole("TEACHER").anyRequest().denyAll())
             .exceptionHandling(e->e.authenticationEntryPoint(ApiSecurityErrors.unauthorized(mapper)).accessDeniedHandler(ApiSecurityErrors.forbidden(mapper)));
         var provider=new org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationProvider(decoder);provider.setJwtAuthenticationConverter(accounts);
         var filter=new BearerTokenAuthenticationFilter(new org.springframework.security.authentication.ProviderManager(provider));

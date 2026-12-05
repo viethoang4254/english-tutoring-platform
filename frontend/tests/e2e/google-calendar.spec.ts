@@ -6,13 +6,13 @@ import { captureReview } from "../support/ui-review";
 test("@google-review Teacher disconnected and connected OAuth return without Remember Me", async ({ page }, info) => {
   const state = await googleFixture(page);let panel = await openGoogle(page);
   await expect(panel.getByText("Chưa kết nối", { exact: true })).toBeVisible();
-  await expect(panel).toContainText("Đồng bộ buổi học chưa hoạt động");
+  await expect(panel).toContainText("Chưa có tài khoản");
   await captureReview(page, info, "teacher-google-disconnected");
   await panel.getByRole("button", { name: "Kết nối Google Calendar", exact: true }).click();
-  await expect(page.getByText("Đã kết nối Google Calendar.",{exact:true})).toBeVisible();
   await expect(page).toHaveURL(/\/teacher$/);
   panel = page.getByRole("region", { name: "Kết nối Google Calendar", exact: true });
   await expect(panel.getByText("Đã kết nối", { exact: true })).toBeVisible();
+  await expect(panel.getByText("Đã kết nối Google Calendar.", { exact: true })).toHaveCount(0);
   await expect(panel).toContainText("calendar.fixture@example.test");
   expect(state.connects).toBe(1);expect(state.refreshes).toBe(1);
   expect(await page.evaluate(() => sessionStorage.getItem("google-calendar-return"))).toBeNull();
@@ -22,7 +22,7 @@ test("@google-review Teacher disconnected and connected OAuth return without Rem
 
 test("@google-review approved unverified Teacher connected state and disconnect", async ({ page }, info) => {
   const state = await googleFixture(page, "TEACHER");state.status = "CONNECTED";
-  const panel = await openGoogle(page, "TEACHER");
+  const panel = await openGoogle(page);
   await expect(panel.getByText("Đã kết nối", { exact: true })).toBeVisible();
   await expect(panel).toContainText("calendar.fixture@example.test");
   await captureReview(page, info, "teacher-google-connected");
@@ -122,7 +122,7 @@ for (const scenario of ["missing","expired","malformed","refresh-failed","identi
 }
 
 for (const connection of ["DISCONNECTED", "CONNECTED"] as const) {
-  test(`@google-review Student can use the in-app schedule independently when ${connection}`, async ({page},info) => {
+  test(`@google-review Student schedule remains available without Calendar controls when ${connection}`, async ({page},info) => {
     const state=await googleFixture(page,"STUDENT");state.status=connection;
     await page.goto("/login");
     await page.getByLabel("Email",{exact:true}).fill("student@example.test");
@@ -136,14 +136,17 @@ for (const connection of ["DISCONNECTED", "CONNECTED"] as const) {
       }
       await expect(page.getByRole("heading",{name:destination,exact:true})).toBeVisible();
       await expect(page.getByRole("region",{name:"Kết nối Google Calendar",exact:true})).toHaveCount(0);
-      await expect(page.getByRole("button",{name:"Kết nối Google Calendar",exact:true})).toHaveCount(destination==="Lịch học"?1:0);
+      await expect(page.getByRole("button",{name:/kết nối.*Google Calendar/i})).toHaveCount(0);
+      await expect(page.getByRole("dialog",{name:"Google Calendar",exact:true})).toHaveCount(0);
       await expect(page.locator("summary").filter({hasText:"Kết nối Google Calendar"})).toHaveCount(0);
       await expect(page.getByText("calendar.fixture@example.test",{exact:false})).toHaveCount(0);
       if(destination==="Lịch học"){
         await expect(page).toHaveURL(/\/student\/dashboard\/schedule$/);
         await expect(page.getByRole("group",{name:"Các ngày trong tháng"})).toBeVisible();
         await expect(page.getByRole("button",{name:"Tham gia Google Meet",exact:true})).toBeVisible();
-        await captureReview(page,info,`student-google-optional-${connection.toLowerCase()}`);
+        await page.getByRole("button",{name:"Tải lại lịch học",exact:true}).click();
+        await expect(page.getByRole("button",{name:"Tham gia Google Meet",exact:true})).toBeVisible();
+        await captureReview(page,info,`student-schedule-${connection.toLowerCase()}`);
       }
       expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
     }
@@ -152,22 +155,17 @@ for (const connection of ["DISCONNECTED", "CONNECTED"] as const) {
   });
 }
 
-test("@google-review Student consent returns to their schedule and personal Calendar",async({page},info)=>{
+test("@google-review a legacy Student OAuth return cannot open a connection or claim success",async({page},info)=>{
   const state=await googleFixture(page,"STUDENT");
-  const panel=await openGoogle(page,"STUDENT");
-  await expect(panel.getByText("Chưa kết nối",{exact:true})).toBeVisible();
-  await panel.getByRole("button",{name:"Kết nối Google Calendar",exact:true}).click();
-  await expect(panel.getByText("Đã kết nối Google Calendar.",{exact:true})).toBeVisible();
-  await expect(page).toHaveURL(/\/student\/dashboard\/schedule$/);
-  await expect(panel).toContainText("calendar.fixture@example.test");
-  await expect(panel.getByText(/lời nhắc trước 15 phút/)).toHaveCount(0);
+  await page.addInitScript(()=>{
+    sessionStorage.setItem("google-calendar-return",JSON.stringify({accountId:"3",started:Date.now()}));
+  });
+  await page.goto("/account?googleCalendar=CONNECTED");
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("Không thể xác minh phiên kết nối Google");
+  await expect(page.getByRole("dialog",{name:"Google Calendar"})).toHaveCount(0);
+  await expect(page.getByText("Đã kết nối Google Calendar.",{exact:true})).toHaveCount(0);
   expect(await page.evaluate(()=>sessionStorage.getItem("google-calendar-return"))).toBeNull();
-  expect(state.connects).toBe(1);
   expect(state.refreshes).toBe(1);
-  await captureReview(page,info,"student-google-return");
-  await panel.getByRole("button",{name:"Ngắt kết nối Google Calendar"}).click();
-  expect(state.disconnects).toBe(0);
-  await panel.getByRole("button",{name:"Xác nhận ngắt kết nối"}).click();
-  await expect(panel.getByText("Chưa kết nối",{exact:true})).toBeVisible();
-  expect(state.disconnects).toBe(1);
+  expect(state.gets).toBe(0);expect(state.connects).toBe(0);expect(state.disconnects).toBe(0);
+  await captureReview(page,info,"student-google-return-denied");
 });

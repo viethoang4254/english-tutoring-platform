@@ -2,11 +2,13 @@
 
 ## Delivery and access
 
-PostgreSQL is authoritative. Connected users get a secondary calendar with the title **English Learning Platform — Lịch học**. Only upcoming scheduled sessions in published courses enter initial backfill. An unlocked, eligible Student must own an ACTIVE enrollment with a CONFIRMED payment. An unlocked, approved Teacher must own the course. Each mapped event has an application link, absolute start/end instants and the course IANA timezone. The worker supplies no attendees, bank information, conference data or Meet destination. Existing in-app Join authorization applies when the user opens a class.
+PostgreSQL is authoritative. An unlocked, approved Teacher can connect their own account from Overview. The worker manages one event per eligible scheduled lesson in their published courses. With invitations enabled, it reconciles the registered addresses of eligible Students with ACTIVE enrollment and CONFIRMED payment. Students receive invitations without OAuth. The private event contains an authenticated website link and excludes raw Meet URLs. The application checks Join authorization when the link is opened.
 
-In the current source, Teachers can connect from Overview and Students can connect from **Lịch học**. In-app schedules work independently of OAuth. On insert and update, the worker sets `reminders.useDefault=false` and one `popup` override at 15 minutes. Upcoming events already synchronized under an older policy are queued in small batches against their existing event IDs. The owner-scoped status response advertises `popupReminderMinutes` when synchronization is available.
+In-app schedules work independently of OAuth. On insert and update, the worker sets `reminders.useDefault=false` and one `popup` override at 15 minutes on the Teacher's event. New or removed eligible Students, rescheduling and cancellation are reconciled against the existing event identity. Attendee changes use `sendUpdates=all`; guests cannot invite others, modify the event or see the guest list. Historical Student destinations and credentials remain dormant.
 
 The popup belongs to the connected user's copy. Guest invitation updates and the separately configured application reminder email have their own delivery controls. A reminder-only update uses a conditional PATCH without guest notifications. Device settings affect whether the user sees the popup. [Google Calendar reminders and notifications](https://developers.google.com/workspace/calendar/api/concepts/reminders)
+
+The SMTP reminder is due 15 minutes before the scheduled start. A delayed worker can catch up until 10 minutes before class under the existing V15 policy. It rechecks enrollment, confirmed payment and the current schedule before sending. An ambiguous SMTP result stays pending manual investigation to avoid sending a duplicate. For end-to-end acceptance, record the received message in the approved recipient's inbox separately from SMTP handoff and the organizer's observed popup.
 
 V13 introduces a local destination UUID bound to both application user and verified Google subject. A partial rollout can leave OAuth enabled and synchronization disabled. Database triggers record changes from payments, enrollments, sessions, course publication/lifecycle, account eligibility, onboarding and Google connection changes, in the transaction that changes the business record. An append-only notification queue avoids cross-transaction notification-row lock ordering. A scheduled projector coalesces committed notifications and reconciles the current eligible roster. It serializes projection with a transaction-scoped advisory lock. The MVP reconciles the whole connected roster per batch; measure projection time and query plans before expanding enrollment volume.
 
@@ -57,7 +59,7 @@ No local tests, builds or servers were executed. V13 is a prepared migration fil
 | Revoked credentials and account-switch isolation | GoogleServiceTests; existing C3 persistence races |
 | Pending, synchronized, error, retry, reconnect and ambiguous provisioning UI | frontend/tests/e2e/calendar-sync.spec.ts |
 
-The eight screenshot names use student-sync-synced, student-sync-pending, student-sync-failed and teacher-sync-synced, each with -desktop.png and -mobile.png. All previous thirty screenshot captures remain registered.
+The original C4 screenshot inventory included Student personal synchronization. The Teacher-only browser regression checks cover the Teacher's connection states and the Student schedule without connection controls.
 
 Google versioned writes use If-Match as documented in [conditional modification](https://developers.google.com/workspace/calendar/api/guides/version-resources). No live Google provider result is claimed.
 

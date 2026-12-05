@@ -18,24 +18,24 @@ async function open(page:Page) {
   await page.getByRole("button",{name:"Đăng nhập",exact:true}).click();
   await openTeacher(page);
 }
-test("@course-invitations Teacher manages invitations and refreshes course progress",async({page},info)=>{
+test("@course-invitations Teacher sees automatic invitations and refreshes course progress",async({page},info)=>{
   await open(page);
   const published={...course,status:"PUBLISHED",name:"Tiếng Anh trong công việc"};
   await page.route(url=>url.pathname==="/api/v1/teacher/courses"||url.pathname==="/api/v1/teacher/courses/"+id,r=>r.fulfill({json:new URL(r.request().url()).pathname.endsWith(id)
     ?published:{items:[published],page:0,size:20,hasNext:false}}));
-  let connected=false, queued=0, synced=false;
+  let connected=false, synced=false;
   await page.route(url=>url.pathname==="/api/v1/integrations/google-calendar"||url.pathname.startsWith("/api/v1/integrations/google-calendar/courses/"),r=>{
     const path=new URL(r.request().url()).pathname;
     expect(r.request().headers().authorization).toBe("Bearer fixture");
+    expect(r.request().method()).toBe("GET");
     if(path.endsWith("/google-calendar"))return r.fulfill({json:{csrfToken:"calendar-fixture",connection:{
       email:connected?"teacher@example.invalid":null,status:connected?"CONNECTED":"DISCONNECTED",synchronizationAvailable:connected}}});
     if(path.endsWith("/courses/"+id+"/overview"))return r.fulfill({json:{eligibleStudents:connected?4:0,invitationsEnabled:true,remindersEnabled:false,
       sessions:connected?[{number:1,start:"2030-01-01T02:00:00Z",end:"2030-01-01T03:00:00Z",status:"SCHEDULED",
-        syncState:synced?"SYNCED":queued?"PENDING":"FAILED"}]:[]}});
+        syncState:synced?"SYNCED":"PENDING"}]:[]}});
     expect(path).toBe("/api/v1/integrations/google-calendar/courses/"+id+"/invitations");
     expect(connected).toBe(true);
-    if(r.request().method()==="POST"){expect(r.request().headers()["x-xsrf-token"]).toBe("calendar-fixture");queued++;}
-    return r.fulfill({status:r.request().method()==="POST"?202:200,json:{pending:queued&&!synced?1:0,synchronizedSessions:synced?1:0,failed:queued?0:1}});
+    return r.fulfill({json:{pending:synced?0:1,synchronizedSessions:synced?1:0,failed:0}});
   });
   await teacherPanel(page,"Quản lý khóa học");
   await page.getByRole("button",{name:"Xem chi tiết",exact:true}).click();
@@ -62,11 +62,10 @@ test("@course-invitations Teacher manages invitations and refreshes course progr
   await expect(page.getByRole("region",{name:"Kết nối Google Calendar",exact:true})).toHaveCount(0);
   await expect(page.getByRole("button",{name:"Kết nối Google Calendar",exact:true})).toHaveCount(0);
   await sections.getByRole("button",{name:"Buổi học",exact:true}).click();await page.getByText("Lời mời và nhắc lịch",{exact:true}).click();
-  await expect(page.getByText("Tài khoản Google: teacher@example.invalid")).toBeVisible();
+  await expect(page.getByText("teacher@example.invalid",{exact:true})).toBeVisible();
   await expect(metric("Học viên đủ điều kiện")).toHaveText("4");
-  await panel.getByRole("button",{name:"Đồng bộ lời mời"}).click();
-  await expect(panel.getByRole("status")).toContainText("Đã xếp hàng đồng bộ");
-  expect(queued).toBe(1);
+  await expect(panel.getByText(/Lời mời được đồng bộ tự động/)).toBeVisible();
+  await expect(panel.getByRole("button",{name:"Đồng bộ lời mời",exact:true})).toHaveCount(0);
   await panel.getByText("Tiến độ · 1 chờ · 0 lỗi",{exact:true}).click();
   await expect(metric("Chờ đồng bộ")).toHaveText("1");
   synced=true;
@@ -231,11 +230,11 @@ test("@course-roster Teacher roster reconciles bank evidence, paginates and retr
     expect(r.request().method()).toBe("GET");
     if(failure)return r.fulfill({status:failure,json:{code:"ENROLLMENT_UNAVAILABLE",message:"PRIVATE_FIXTURE_SECRET"}});
     const number=Number(new URL(r.request().url()).searchParams.get("page"));
-    return r.fulfill({json:{items:number?[{enrollmentId:"21",studentDisplayName:"Học viên C",status:"ACTIVE",paymentStatus:"CONFIRMED",attendanceEligible:true}]:[
-      {enrollmentId:"1",studentDisplayName:"Học viên A",status:"ACTIVE",paymentStatus:"CONFIRMED",attendanceEligible:true},
-      {enrollmentId:"2",studentDisplayName:"Học viên B",status:"PENDING",paymentStatus:null,attendanceEligible:false},
-      {enrollmentId:"3",studentDisplayName:"Học viên D",status:confirmed?"ACTIVE":"PENDING",paymentStatus:confirmed?"CONFIRMED":"PENDING",attendanceEligible:confirmed},
-      {enrollmentId:"4",studentDisplayName:"Học viên E",status:"PENDING",paymentStatus:"PENDING",attendanceEligible:false}],page:number,size:20,hasNext:number===0}});
+    return r.fulfill({json:{items:number?[{enrollmentId:"21",studentDisplayName:"Học viên C",studentEmail:"c@example.test",status:"ACTIVE",paymentStatus:"CONFIRMED",attendanceEligible:true}]:[
+      {enrollmentId:"1",studentDisplayName:"Học viên A",studentEmail:"an+english@school.example",status:"ACTIVE",paymentStatus:"CONFIRMED",attendanceEligible:true},
+      {enrollmentId:"2",studentDisplayName:"Học viên B",studentEmail:"binh@example.test",status:"PENDING",paymentStatus:null,attendanceEligible:false},
+      {enrollmentId:"3",studentDisplayName:"Học viên D",studentEmail:"dung@example.test",status:confirmed?"ACTIVE":"PENDING",paymentStatus:confirmed?"CONFIRMED":"PENDING",attendanceEligible:confirmed},
+      {enrollmentId:"4",studentDisplayName:"Học viên E",studentEmail:"em@example.test",status:"PENDING",paymentStatus:"PENDING",attendanceEligible:false}],page:number,size:20,hasNext:number===0}});
   });
   await teacherPanel(page,"Quản lý khóa học");
   await page.getByRole("button",{name:"Xem chi tiết",exact:true}).click();
@@ -246,8 +245,13 @@ test("@course-roster Teacher roster reconciles bank evidence, paginates and retr
   await expect(roster.getByText("Chưa có thanh toán",{exact:true})).toBeVisible();
   const row=(name:string)=>roster.getByRole("listitem").filter({hasText:name});
   await expect(row("Học viên B").getByText("Chưa đủ điều kiện",{exact:true})).toBeVisible();
-  await expect(row("Học viên B").getByRole("button")).toHaveCount(0);
-  await expect(row("Học viên A").getByRole("button")).toHaveCount(0);
+  await expect(row("Học viên B").getByRole("button",{name:/đối soát|xác nhận đã nhận tiền/i})).toHaveCount(0);
+  await expect(row("Học viên A").getByRole("button",{name:/đối soát|xác nhận đã nhận tiền/i})).toHaveCount(0);
+  await expect(row("Học viên A").getByText("an+english@school.example",{exact:true})).toBeVisible();
+  await page.context().grantPermissions(["clipboard-read","clipboard-write"]);
+  await row("Học viên A").getByRole("button",{name:"Sao chép email của Học viên A"}).click();
+  await expect(roster.getByText("Đã sao chép địa chỉ email.",{exact:true})).toBeVisible();
+  await expect.poll(()=>page.evaluate(()=>navigator.clipboard.readText())).toBe("an+english@school.example");
   await expect(roster.getByRole("button",{name:/Từ chối|Chấp nhận ghi danh/})).toHaveCount(0);
   const normal=row("Học viên D").getByRole("button",{name:"Xác nhận đã nhận tiền",exact:true});
   const late=row("Học viên E").getByRole("button",{name:"Đối soát quá hạn",exact:true});

@@ -936,7 +936,7 @@ for other workflows; Teacher eligibility is unchanged.
 
 ## Stage C3 approved personal Calendar connection rules
 
-The user's Stage C3 authorization supersedes the older single organizational Calendar connection boundary for C3/C4 planning. An eligible unlocked Student or APPROVED unlocked Teacher may connect a personal Google identity; approval does not require Teacher email verification. Admin is not a connection actor. Google OAuth is not application login and cannot grant course access or change roles.
+Only an unlocked Teacher with approved onboarding may connect Google Calendar. Teacher approval remains independent of platform email verification. Students use the in-app schedule and their registered addresses for invitations and reminder emails. Previously stored Student Google connections remain dormant. Connecting Google never grants course access or changes roles.
 
 One active connection per local user; conflicting active use of a Google subject is rejected rather than silently reassigned. Identity comes from a verified ID token, never an email query parameter. A missing refresh token may preserve the existing credential only for the same verified subject on a still-connected version. Switching Google accounts requires fresh offline credentials. Disconnect disables local access before attempting remote revocation; failure to revoke remotely never restores local access.
 
@@ -946,4 +946,4 @@ A disconnect commits REVOCATION_PENDING, erases local credentials and retains th
 
 ## Stage C4 personal calendar synchronization
 
-C4 uses one app-managed secondary calendar per personal connection. Publish only scheduled, eligible sessions. Loss of access queues event removal; external synchronization cannot grant application Join rights. See [implementation and operations](STAGE_C4_CALENDAR_SYNC.md).
+Each connected Teacher has an app-managed secondary calendar. Invitations automatically follow future scheduled sessions in owned, published courses and the eligible ACTIVE, payment-confirmed roster. Rescheduling updates the mapped event; cancellation withdraws it. Google Meet access is checked by the application. The organizer's 15-minute popup and a Student's separately delivered reminder email are independent. See [implementation and operations](STAGE_C4_CALENDAR_SYNC.md).

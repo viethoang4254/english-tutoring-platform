@@ -1,15 +1,17 @@
 package com.englishlearning.features.reminder;
 
+import com.englishlearning.features.googlecalendar.LessonDeliveryReview;
+import jakarta.mail.MessagingException;
+import jakarta.mail.internet.MimeMessage;
 import java.net.URI;
 import java.time.Instant;
-import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mail.MailAuthenticationException;
-import org.springframework.mail.SimpleMailMessage;
+import org.springframework.mail.MailException;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -27,9 +29,15 @@ public class SessionReminderWorker {
     private final JavaMailSender smtp;
     private final String from;
     private final URI schedule;
+    private final LessonDeliveryReview review;
+    private final String targetFilter;
+    private final Object[] targetParameters;
 
-    public SessionReminderWorker(JdbcTemplate db, JavaMailSender smtp, @Value("${SMTP_FROM}") String from,
-            @Value("${APP_SESSION_REMINDER_SITE_ORIGIN}") URI origin) {
+    public SessionReminderWorker(JdbcTemplate db, JavaMailSender smtp, @Value("${APP_SESSION_REMINDER_FROM:${SMTP_FROM:}}") String from,
+            @Value("${APP_SESSION_REMINDER_SITE_ORIGIN}") URI origin, Optional<LessonDeliveryReview> reviewScope) {
+        review = reviewScope.orElse(null);
+        targetFilter = review == null ? "" : " AND session_id=? AND student_id=? ";
+        targetParameters = review == null ? new Object[0] : new Object[]{review.sessionId, review.studentId};
         this.db = db;
         this.smtp = smtp;
         this.from = from;
@@ -55,19 +63,23 @@ public class SessionReminderWorker {
         db.update("""
                 WITH stale AS (SELECT id FROM student_session_reminders
                   WHERE state='SENDING' AND attempted_at < now()-interval '5 minutes'
+                """ + targetFilter + """
                   ORDER BY attempted_at,id LIMIT 250 FOR UPDATE SKIP LOCKED)
                 UPDATE student_session_reminders r SET state='UNKNOWN', finished_at=now()
                 FROM stale WHERE r.id=stale.id
-                """);
+                """, targetParameters);
         db.update("""
                 WITH invalid AS (SELECT r.id FROM student_session_reminders r
                 WHERE state='PENDING' AND (starts_at < now()+interval '10 minutes'
                 OR NOT EXISTS (SELECT FROM student_reminder_targets t WHERE
                 """ + SAME_TARGET + """
-                )) ORDER BY r.next_attempt,r.id LIMIT 250 FOR UPDATE OF r SKIP LOCKED)
+                ))
+                """ + targetFilter + """
+                ORDER BY r.next_attempt,r.id LIMIT 250 FOR UPDATE OF r SKIP LOCKED)
                 UPDATE student_session_reminders r SET state='CANCELLED', finished_at=now()
                 FROM invalid WHERE r.id=invalid.id
-                """);
+                """, targetParameters);
+        if (review != null && !review.eligible(db)) return;
         db.update("""
                 INSERT INTO student_session_reminders AS r(session_id,student_id,starts_at,schedule_version,due_at,next_attempt)
                 SELECT t.session_id, t.student_id, t.starts_at, t.schedule_version, t.starts_at-interval '15 minutes',
@@ -77,10 +89,11 @@ public class SessionReminderWorker {
                   AND existing.student_id=t.student_id AND existing.starts_at=t.starts_at
                   AND existing.schedule_version=t.schedule_version
                   AND (existing.state<>'CANCELLED' OR existing.attempts>=3))
+                """ + targetFilter + """
                 ORDER BY t.starts_at,t.session_id,t.student_id LIMIT 250
                 ON CONFLICT (session_id,student_id,starts_at,schedule_version) DO UPDATE
                 SET state='PENDING', finished_at=NULL WHERE r.state='CANCELLED' AND r.attempts<3
-                """);
+                """, targetParameters);
     }
 
     // Autocommit the claim before SMTP. A crashed sender must never be replayed automatically.
@@ -88,23 +101,39 @@ public class SessionReminderWorker {
         var ids = db.queryForList("""
                 WITH candidate AS (SELECT id FROM student_session_reminders
                   WHERE state='PENDING' AND next_attempt<=now() AND starts_at>=now()+interval '10 minutes'
+                """ + targetFilter + """
                   ORDER BY next_attempt,id LIMIT 1 FOR UPDATE SKIP LOCKED)
                 UPDATE student_session_reminders r SET state='SENDING',attempts=attempts+1,attempted_at=now()
                 FROM candidate WHERE r.id=candidate.id RETURNING r.id
-                """, Long.class);
+                """, Long.class, targetParameters);
         if (ids.isEmpty()) return false;
         long id = ids.get(0);
         var targets = db.query("""
-                SELECT t.email,t.full_name,t.course_name,t.session_number,t.timezone,t.starts_at
+                SELECT t.email,t.full_name,t.course_name,t.session_number,s.title,t.starts_at,t.session_id
                 FROM student_session_reminders r JOIN student_reminder_targets t ON
-                """ + SAME_TARGET + " WHERE r.id=? AND r.state='SENDING' AND r.starts_at>=now()+interval '10 minutes'",
+                """ + SAME_TARGET + """
+                 JOIN sessions s ON s.id=t.session_id
+                 WHERE r.id=? AND r.state='SENDING' AND r.starts_at>=now()+interval '10 minutes'
+                """,
                 (rs,n) -> new Recipient(rs.getString(1),rs.getString(2),rs.getString(3),
-                        rs.getInt(4),rs.getString(5),rs.getTimestamp(6).toInstant()), id);
+                        rs.getInt(4),rs.getString(5),rs.getTimestamp(6).toInstant(),rs.getLong(7)), id);
         if (targets.isEmpty()) {
             finish(id,"CANCELLED");
             return true;
         }
-        var message = message(targets.get(0));
+        var target = targets.get(0);
+        if (review != null && (!review.allowsRecipient(target.email()) || !review.eligible(db))) {
+            finish(id,"CANCELLED");
+            return true;
+        }
+        MimeMessage message;
+        try {
+            message = smtp.createMimeMessage();
+            LessonReminderEmail.compose(message, from, target, schedule);
+        } catch (MessagingException | MailException invalidMessage) {
+            finish(id,"FAILED");
+            return true;
+        }
         try {
             smtp.send(message);
         } catch (MailAuthenticationException rejectedBeforeSubmission) {
@@ -122,35 +151,7 @@ public class SessionReminderWorker {
         return true;
     }
 
-    record Recipient(String email,String name,String course,int number,String timezone,Instant start) {}
-
-    private static String field(String value) {
-        return value.replaceAll("[\\p{Cntrl}\\p{Zl}\\p{Zp}]"," ").replaceAll("(?i)(?:https?://|www\\.|meet\\.google\\.com)\\S*", "[liên kết]");
-    }
-
-    private SimpleMailMessage message(Recipient recipient) {
-        String course = field(recipient.course());
-        String time = DateTimeFormatter.ofPattern("HH:mm dd/MM/yyyy (VV)")
-                .withZone(ZoneId.of(recipient.timezone())).format(recipient.start());
-        var mail = new SimpleMailMessage();
-        mail.setFrom(from);
-        mail.setTo(recipient.email());
-        mail.setSubject("Nhắc lịch học: " + course + " — Buổi " + recipient.number());
-        mail.setText("""
-                Xin chào %s,
-
-                Buổi học của bạn sẽ bắt đầu sau khoảng 15 phút.
-                Khóa học: %s
-                Buổi học: %d
-                Thời gian: %s
-
-                Vào website để xem lịch và tham gia Google Meet:
-                %s
-
-                Chúc bạn học tốt!
-                """.formatted(field(recipient.name()),course,recipient.number(),time,schedule));
-        return mail;
-    }
+    record Recipient(String email,String name,String course,int number,String title,Instant start,long sessionId) {}
 
     private void finish(long id,String state) {
         db.update("UPDATE student_session_reminders SET state=?,finished_at=now() WHERE id=? AND state='SENDING'",state,id);

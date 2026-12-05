@@ -12,6 +12,7 @@ import styles from "./teacher-courses.module.css";
 type Row = {
   enrollmentId: string;
   studentDisplayName: string;
+  studentEmail?: string;
   status: string;
   paymentStatus: string | null;
   attendanceEligible: boolean;
@@ -30,6 +31,7 @@ async function readRoster(token: string, courseId: string, page: number) {
   if (!data || data.page !== page || data.size !== pageSize || typeof data.hasNext !== "boolean"
     || !Array.isArray(data.items) || !data.items.every(row => row
       && typeof row.enrollmentId === "string" && typeof row.studentDisplayName === "string"
+      && (row.studentEmail === undefined || typeof row.studentEmail === "string")
       && Object.hasOwn(enrollment, row.status)
       && (row.paymentStatus === null || Object.hasOwn(payment, row.paymentStatus))
       && typeof row.attendanceEligible === "boolean")) {
@@ -45,6 +47,7 @@ export function CourseRoster({courseId, courseName, courseStatus, session, onCon
   const client = useQueryClient();
   const [page, setPage] = useState(0);
   const [notice, setNotice] = useState("");
+  const [copyNotice, setCopyNotice] = useState("");
   const [opened, setOpened] = useState<{ enrollmentId: string; paymentId: string } | null>(null);
   const [now, setNow] = useState(Date.now);
   const rosterKey = ["teacher-roster", session.account.id, courseId];
@@ -87,6 +90,15 @@ export function CourseRoster({courseId, courseName, courseStatus, session, onCon
     void Promise.all([client.invalidateQueries({queryKey: rosterKey}), client.invalidateQueries({queryKey: paymentKey})]);
     if (confirmed) onConfirmed();
   }
+  async function copyEmail(email: string) {
+    setCopyNotice("");
+    try {
+      await navigator.clipboard.writeText(email);
+      setCopyNotice("Đã sao chép địa chỉ email.");
+    } catch {
+      setCopyNotice("Không thể sao chép tự động. Bạn có thể chọn và sao chép địa chỉ email.");
+    }
+  }
   const firstStart = review.data?.firstStart;
   const beforeStart = courseStatus === "PUBLISHED" && firstStart && Date.parse(firstStart) > now;
   const selected = data?.items.find(row => row.enrollmentId === opened?.enrollmentId && row.status === "PENDING");
@@ -94,6 +106,7 @@ export function CourseRoster({courseId, courseName, courseStatus, session, onCon
 
   return <section aria-label="Học viên khóa học">
     <h3>Học viên</h3>
+    <div role="status" aria-live="polite">{copyNotice && <p className={styles.notice}>{copyNotice}</p>}</div>
     {notice && <p role="status" className={styles.notice}>{notice}</p>}
     {error ? <>
       <p role="alert">{error instanceof ApiRequestError ? safeMessage(error) : "Chưa thể tải danh sách học viên."}</p>
@@ -108,7 +121,14 @@ export function CourseRoster({courseId, courseName, courseStatus, session, onCon
         const bill = review.data?.payments[row.enrollmentId];
         const late = bill && (bill.status === "EXPIRED" || Date.parse(bill.expiresAt) <= now);
         return <li key={row.enrollmentId}>
-        <strong>{row.studentDisplayName}</strong>
+        <div className={styles.rosterIdentity}>
+          <strong>{row.studentDisplayName}</strong>
+          {row.studentEmail && <>
+            <span className={styles.rosterEmail}>{row.studentEmail}</span>
+            <button type="button" className={styles.copyEmail} onClick={() => void copyEmail(row.studentEmail!)}
+              aria-label={`Sao chép email của ${row.studentDisplayName}`}>Sao chép email</button>
+          </>}
+        </div>
         <dl>
           <div><dt>Ghi danh</dt><dd>{enrollment[row.status]}</dd></div>
           <div><dt>Thanh toán</dt><dd>{row.paymentStatus ? payment[row.paymentStatus] : "Chưa có thanh toán"}

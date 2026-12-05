@@ -21,6 +21,10 @@ The planning-readiness column is a reference snapshot of TASK_BREAKDOWN. Complet
 
 ## 2. Current Implementation Summary
 
+**Teacher-only Google Calendar and Student reminders — IN_PROGRESS.** The approved workflow uses Teacher OAuth, automatic event invitations to eligible paid Students and a separate SMTP lesson reminder. V17 already provides the destination mappings, invitation roster and reminder outbox. Live invitation and inbox acceptance require named recipients and explicit delivery approval.
+
+**Chapter 4 interface review (TASK-016, TASK-036, TASK-043) — IN_PROGRESS.** The Student schedule, Teacher roster email and Teacher Calendar dialog are under local visual review. The roster selects the registered email in the existing owner-filtered query. No schema change is required.
+
 The consolidated source includes the three role dashboards, public discovery, course enrollment and payments, scheduling, Calendar integration and assignments through Batch 6.2. The accepted TEST database is PostgreSQL 17.11 at Flyway V17. The dated evidence below records which checks ran locally, on hosted CI and against TEST.
 
 | Active task status | Count |
@@ -2123,3 +2127,17 @@ The approved frontend-only slice is implemented at `/student/dashboard`; it does
 ### Login UI and Remember Me — IN_PROGRESS
 Isolated `codex/login-remember` branch: compact login/registration styling, Vietnamese login validation and errors, optional persistent HttpOnly refresh cookies with unchanged seven-day server lifetime. Token-free browser restoration hint; no token/password browser storage. Uncertain restoration consumes the hint and requires explicit login. No production rollout or schema change.
 Targeted verification: 104 backend tests passed; frontend TypeScript and ESLint passed (three existing image warnings); 18 frontend unit tests passed. Desktop/mobile browser regressions are registered for CI, not executed locally. See LOGIN_REMEMBER_REVIEW.md for boundaries and file manifest.
+
+## Targeted release remediation (2026-12-02) — IN_PROGRESS
+
+- TASK-009/TASK-011A: anonymous account uses the branded login shell. Public course keywords and category now filter before pagination. Publication and enrollment eligibility rules remain in the existing service.
+- Admin analytics combines bounded activity/daily totals and the two rankings while retaining repeatable-read and authorization. Live Sydney median for the 30-day request improved from 3,694 ms to 3,030 ms; read-only result parity passed for all four ranges.
+- Local verification passed 34 focused backend tests, 18 frontend unit tests, 158 desktop/mobile browser cases, both builds, typecheck, and lint with one pre-existing warning. Sydney V17 business-table fingerprints and the existing 8.5/10 grade matched before and after.
+- Deployment setup is documented in PRODUCTION_CONFIGURATION.md. Review and separate HTTPS/rollback rehearsal remain pending. No migrations, hosted CI or deployment were performed.
+
+## Final release-blocker remediation (2026-12-02) — IN_PROGRESS
+
+- Isolated the course-catalog retry fixture and hardened production API-origin validation. TASK-009 now runs the deployment-config suite.
+- Verified Next.js 16.4.6, Tomcat 11.0.29 and Jackson 3.1.7, plus approved development-only toolchain updates. Current npm and mapped Maven scans returned zero matches.
+- Local verification passed 626 fixture browser cases, 12 live V17 cases, 10 retry repetitions, 36 frontend unit cases, 611 default backend tests and the isolated STARTTLS and grading checks. All 29 TASK-009 browser count gates match.
+- Sydney stayed on V17 with matching business fingerprints and the retained 8.5/10 grade. Preview restored. Hosted acceptance, production rehearsal and commit approval are pending.

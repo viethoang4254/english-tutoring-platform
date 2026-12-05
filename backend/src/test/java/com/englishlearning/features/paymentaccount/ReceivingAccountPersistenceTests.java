@@ -113,7 +113,9 @@ class ReceivingAccountPersistenceTests {
     long pendingAccount(){return submit(1,UUID.randomUUID().toString()).account().id().value();}
     long activeCount()throws Exception{return count("SELECT count(*) FROM teacher_payment_accounts WHERE teacher_id=1 AND status='ACTIVE'");}
     @Test void firstApprovalPersistsAuditAndDoesNotActivatePaymentsOrEnrollment()throws Exception {
-        long id=pendingAccount();var before=java.time.Instant.now();reviews.review(2,id,true,null);
+        long id=pendingAccount();
+        var before=java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+        reviews.review(2,id,true,null);
         var detail=reviews.detail(2,id);
         assertEquals("APPROVED",detail.account().reviewStatus());assertEquals("ACTIVE",detail.account().selectionStatus());
         assertEquals(2L,detail.reviewedBy().value());assertNotNull(detail.reviewedAt());assertFalse(detail.reviewedAt().isBefore(before));assertNull(detail.rejectionReason());

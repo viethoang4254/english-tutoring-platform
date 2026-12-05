@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { AccountControl } from "../features/auth/account-control";
+import { BrandLogo } from "./brand-logo";
 import styles from "../app/landing.module.css";
 
 export function Icon({ kind }: { kind: "book" | "person" | "video" | "check" }) {
@@ -12,10 +13,10 @@ export function Icon({ kind }: { kind: "book" | "person" | "video" | "check" }) 
   </svg>;
 }
 
-function Brand() {
+function Brand({ compactOnMobile = false }: { compactOnMobile?: boolean }) {
   return <Link className={styles.brand} href="/" aria-label="Nền tảng gia sư tiếng Anh — Trang chủ">
-    <span className={styles.brandMark}><Icon kind="book" /></span>
-    <span>TIẾNG ANH<span className={styles.brandSub}>CÙNG GIA SƯ</span></span>
+    <BrandLogo decorative className={compactOnMobile ? styles.fullLogo : undefined} />
+    {compactOnMobile && <BrandLogo compact decorative className={styles.compactLogo} />}
   </Link>;
 }
 
@@ -32,7 +33,7 @@ function Navigation({ home, currentPage }: PublicNavProps) {
 
 export function SiteHeader(props: PublicNavProps) {
   return <header className={`${styles.landing} ${styles.header}`}><div className={styles.headerInner}>
-      <Brand />
+      <Brand compactOnMobile />
       <nav className={styles.desktopNav} aria-label="Điều hướng chính"><Navigation {...props} /></nav>
       <AccountControl />
       <details className={styles.mobileNav}><summary>Điều hướng <span aria-hidden="true">☰</span></summary><nav aria-label="Điều hướng di động"><Navigation {...props} /></nav></details>

@@ -26,7 +26,13 @@ test("@admin-courses Read-only oversight filters, pagination, detail and recover
  await expect(panel.getByRole("button",{name:"Xem khóa học 11"})).toBeVisible();
  await captureReview(page,info,"admin-course-directory");expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  await panel.getByRole("button",{name:"Trang sau"}).click();await expect(panel.getByText("Không tìm thấy khóa học.")).toBeVisible();await panel.getByRole("button",{name:"Trang trước"}).click();
- await panel.getByRole("button",{name:"Xem khóa học 11"}).click();const detail=panel.getByRole("article",{name:"Chi tiết khóa học"});await expect(detail).toContainText("Mô tả khóa học");await expect(detail).toContainText("Asia/Ho_Chi_Minh");await expect(detail).toContainText("7");
+ await panel.getByRole("button",{name:"Xem khóa học 11"}).click();const detail=panel.getByRole("article",{name:"Chi tiết khóa học"});
+ await expect(detail.getByRole("region",{name:"Thông tin khóa học"})).toContainText("Mô tả khóa học");
+ await expect(detail.getByRole("region",{name:"Lịch học",exact:true})).toContainText("Asia/Ho_Chi_Minh");
+ await expect(detail.getByRole("region",{name:"Thông tin đăng ký"})).toContainText("7");
+ await expect(detail.getByRole("region",{name:"Thông tin đăng ký"})).toContainText("4");
+ await expect(detail.getByRole("region",{name:"Thông tin buổi học"})).toContainText("Đã lên lịch");
+ await expect(detail).toContainText("Gia sư kiểm thử");
  await expect(panel.getByRole("button",{name:/Xuất bản|Chỉnh sửa|Đồng bộ|Tham gia/})).toHaveCount(0);await expect(panel.locator('a[href*="meet.google.com"]')).toHaveCount(0);
  await captureReview(page,info,"admin-course-detail");expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  fail=true;await panel.getByRole("button",{name:"Tải lại khóa học"}).click();await expect(panel.getByRole("alert")).toBeVisible();await expect(page.getByText("PRIVATE",{exact:true})).toHaveCount(0);

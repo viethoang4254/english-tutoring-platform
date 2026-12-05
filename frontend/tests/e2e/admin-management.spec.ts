@@ -158,11 +158,27 @@ test("@admin-management Teacher history and applicant details",async({page},info
  await login(page);
  await page.route("**/admin/teacher-applications**",r=>{const u=new URL(r.request().url()),status=u.searchParams.get("status")??"PENDING";return r.fulfill({json:u.pathname.endsWith("/2")?{id:"2",teacherId:"3",status:"APPROVED",specialization:"Tiếng Anh",teachingExperience:"3 năm",introduction:"Gia sư kiểm thử",submittedAt:"2026-01-01T00:00:00Z",reviewedBy:"1",reviewedAt:"2026-01-02T00:00:00Z",rejectionReason:null}:{items:status==="REJECTED"?[]:[{id:"2",teacherId:"3",status,submittedAt:"2026-01-01T00:00:00Z"}],page:0,size:20,hasNext:false}});});
  await page.route("**/admin/users/3",r=>r.fulfill({json:{id:"3",fullName:"Gia sư kiểm thử",email:"teacher@example.invalid",role:"TEACHER",locked:false,emailVerified:false}}));
- await navigate(page,"Xét duyệt gia sư");await expect(page.getByRole("button",{name:"Xem hồ sơ 2",exact:true})).toBeVisible();await page.getByRole("button",{name:"Đã duyệt",exact:true}).click();await page.getByRole("button",{name:"Xem hồ sơ 2",exact:true}).click();await page.getByRole("button",{name:"Xem tài khoản ứng viên"}).click();await expect(page.getByText(/teacher@example.invalid/)).toBeVisible();await expect(page.getByRole("button",{name:"Phê duyệt hồ sơ",exact:true})).toHaveCount(0);
- const details=page.getByRole("region",{name:"Chi ti\u1ebft h\u1ed3 s\u01a1"}).locator("dl");
- await expect(details.locator("dd")).toHaveCount(9);
- expect(await details.evaluate(e=>e.scrollWidth<=e.clientWidth)).toBe(true);
+ await navigate(page,"Xét duyệt gia sư");await expect(page.getByRole("button",{name:"Xem hồ sơ 2",exact:true})).toBeVisible();await page.getByRole("button",{name:"Đã duyệt",exact:true}).click();await page.getByRole("button",{name:"Xem hồ sơ 2",exact:true}).click();
+ const modal=page.getByRole("dialog",{name:"Chi tiết hồ sơ gia sư"});
+ await expect(modal.getByRole("heading",{name:"Gia sư kiểm thử",exact:true})).toBeVisible();
+ await expect(modal.getByText(/teacher@example.invalid/)).toHaveCount(0);
+ await modal.locator("footer").getByRole("button",{name:"Xem tài khoản ứng viên"}).click();
+ await expect(modal.getByText(/teacher@example.invalid/)).toBeVisible();
+ await expect(modal.getByRole("button",{name:"Phê duyệt hồ sơ",exact:true})).toHaveCount(0);
+ await expect(modal.getByRole("region",{name:"Thông tin gia sư"})).toContainText("01/01/2026");
+ await expect(modal.getByRole("region",{name:"Chuyên môn và kinh nghiệm giảng dạy"})).toContainText("3 năm");
+ await expect(modal.getByRole("region",{name:"Giới thiệu bản thân"})).toContainText("Gia sư kiểm thử");
+ const review=modal.getByRole("region",{name:"Thông tin xét duyệt"});
+ await expect(review).toContainText("02/01/2026");
+ await review.scrollIntoViewIfNeeded();
+ await expect(modal.locator("footer").getByRole("button",{name:"Xem tài khoản ứng viên"})).toBeInViewport();
+ await expect(modal.getByRole("button",{name:"Đóng chi tiết"})).toBeInViewport();
+ await expect(page.locator('button[aria-label="Xem hồ sơ 2"]')).toBeVisible();
+ expect(await modal.evaluate(e=>e.scrollWidth<=e.clientWidth)).toBe(true);
  await captureReview(page,info,"admin-teacher-history");expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await page.keyboard.press("Escape");await expect(modal).toHaveCount(0);
+ await expect(page.getByRole("button",{name:"Xem hồ sơ 2",exact:true})).toBeFocused();
+ await expect(page.getByRole("button",{name:"Đã duyệt",exact:true})).toHaveAttribute("aria-pressed","true");
  await page.getByRole("button",{name:"Đã từ chối",exact:true}).click();await expect(page.getByText("Không có hồ sơ trên trang này.")).toBeVisible();
 });
 
@@ -178,7 +194,17 @@ test("@admin-management Bank approval loads pending and masked history",async({p
  await navigate(page,"Xét duyệt tài khoản nhận tiền");await expect(page.getByText("Gia sư kiểm thử · ****5678",{exact:true})).toBeVisible();await expect(page.getByText("0012345678")).toHaveCount(0);
  await captureReview(page,info,"admin-bank-approval");expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  await page.getByRole("link",{name:"Xem hồ sơ 9"}).click();await page.getByRole("button",{name:"Phê duyệt",exact:true}).click();expect(writes).toBe(0);await page.getByRole("button",{name:"Xác nhận phê duyệt",exact:true}).click();await expect(page.getByText("Đã ghi nhận quyết định xét duyệt.")).toBeVisible();expect(writes).toBe(1);await expect(page.getByRole("button",{name:"Phê duyệt",exact:true})).toHaveCount(0);
- await page.getByRole("link",{name:"Danh sách chờ",exact:true}).click();await expect(page.getByText("Không có hồ sơ chờ trên trang này.")).toBeVisible();await page.getByRole("button",{name:"Đã duyệt",exact:true}).click();await expect(page.getByRole("link",{name:"Xem hồ sơ 9"})).toBeVisible();await page.getByRole("button",{name:"Đã từ chối",exact:true}).click();await expect(page.getByText("Không có hồ sơ trên trang này.")).toBeVisible();
+ const modal=page.getByRole("dialog",{name:"Chi tiết tài khoản nhận tiền"});
+ await expect(modal.getByRole("region",{name:"Tài khoản nhận tiền",exact:true})).toContainText("****5678");
+ await modal.getByRole("button",{name:"Đóng chi tiết"}).click();await expect(page.getByText("Không có hồ sơ chờ trên trang này.")).toBeVisible();await page.getByRole("button",{name:"Đã duyệt",exact:true}).click();await expect(page.getByRole("link",{name:"Xem hồ sơ 9"})).toBeVisible();
+ await page.getByRole("link",{name:"Xem hồ sơ 9"}).click();
+ await expect(modal.getByRole("region",{name:"Lịch sử xét duyệt"})).toBeVisible();
+ await expect(modal.getByRole("heading",{name:"Ngân hàng kiểm thử",exact:true})).toBeVisible();
+ await expect(modal.getByRole("region",{name:"Thông tin gia sư"})).toContainText("#3");
+ await expect(modal.getByRole("button",{name:"Phê duyệt",exact:true})).toHaveCount(0);
+ await page.keyboard.press("Escape");await expect(modal).toHaveCount(0);
+ await expect(page.getByRole("button",{name:"Đã duyệt",exact:true})).toHaveAttribute("aria-pressed","true");
+ await page.getByRole("button",{name:"Đã từ chối",exact:true}).click();await expect(page.getByText("Không có hồ sơ trên trang này.")).toBeVisible();
 });
 
 test("@admin-management Bank resubmission appears in pending reviews and preserves the first decision", async ({page}, info) => {
@@ -221,14 +247,15 @@ test("@admin-management Bank resubmission appears in pending reviews and preserv
   await page.getByRole("button",{name:"Từ chối",exact:true}).click();
   await page.getByLabel("Lý do từ chối").fill(reason);
   await page.getByRole("button",{name:"Xác nhận từ chối",exact:true}).click();
-  const decision = page.getByText("Lý do từ chối: " + reason,{exact:true});
+  const history = page.getByRole("region",{name:"Lịch sử xét duyệt"});
+  const decision = history.getByText(reason,{exact:true});
   await expect(decision).toBeVisible();
-  await expect(page.getByText(/Quản trị viên 1 ·/)).toBeVisible();
+  await expect(history).toContainText("Quản trị viên #1");
   await expect(page.getByRole("button",{name:"Phê duyệt",exact:true})).toHaveCount(0);
 
   // The Teacher's corrected application arrives as its own row in this isolated fixture.
   resubmitted = true;
-  await page.getByRole("link",{name:"Danh sách chờ",exact:true}).click();
+  await page.getByRole("button",{name:"Đóng chi tiết",exact:true}).click();
   const replacement = page.getByRole("link",{name:"Xem hồ sơ 82",exact:true});
   await expect(replacement).toBeVisible();
   await expect(page.getByRole("link",{name:"Xem hồ sơ 81",exact:true})).toHaveCount(0);
@@ -238,7 +265,7 @@ test("@admin-management Bank resubmission appears in pending reviews and preserv
   await expect(page.getByRole("button",{name:"Phê duyệt",exact:true})).toBeVisible();
   await expect(page.getByRole("button",{name:"Từ chối",exact:true})).toBeVisible();
   await expect(decision).toHaveCount(0);
-  await page.getByRole("link",{name:"Danh sách chờ",exact:true}).click();
+  await page.getByRole("button",{name:"Đóng chi tiết",exact:true}).click();
   await page.getByRole("button",{name:"Đã từ chối",exact:true}).click();
   await page.getByRole("link",{name:"Xem hồ sơ 81",exact:true}).click();
   await expect(decision).toBeVisible();

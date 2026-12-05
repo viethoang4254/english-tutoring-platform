@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { apiRequest, ApiRequestError } from "../../lib/api";
 import { useSession } from "../auth/session-provider";
 import type { Session } from "../auth/browser-api";
@@ -25,13 +25,11 @@ function InvitationPanel({course,session,connected}:Props & {connected:boolean})
   const {clearSession}=useSession();
   const [summary,setSummary]=useState<Summary>();
   const [counts,setCounts]=useState<Counts>();
-  const [error,setError]=useState(""),[notice,setNotice]=useState("");
-  const [loading,setLoading]=useState(true),[sending,setSending]=useState(false);
+  const [error,setError]=useState("");
+  const [loading,setLoading]=useState(true);
   const [revision,refresh]=useState(0);
-  const active=useRef(false),flight=useRef(false);
   const root=integration+"/courses/"+course.id;
   const token=session.accessToken;
-  useEffect(()=>{active.current=true;return()=>{active.current=false;};},[]);
   useEffect(()=>{
     let current=true;
     const options={headers:{Authorization:"Bearer "+token},credentials:"include",cache:"no-store"} as const;
@@ -52,33 +50,14 @@ function InvitationPanel({course,session,connected}:Props & {connected:boolean})
     return ()=>{current=false;};
   },[token,root,connected,course.status,revision,clearSession]);
 
-  async function queue(){
-    if(flight.current||!counts)return;
-    flight.current=true;setSending(true);setError("");setNotice("");
-    const headers={Authorization:"Bearer "+token};
-    try{
-      const auth=await apiRequest<{csrfToken:string}>(integration,{headers,credentials:"include",cache:"no-store"});
-      if(!active.current)return;
-      if(!auth?.csrfToken)throw new Error();
-      const next=await apiRequest<Counts>(root+"/invitations",{method:"POST",credentials:"include",cache:"no-store",
-        headers:{...headers,"X-XSRF-TOKEN":auth.csrfToken}});
-      if(active.current){setCounts(next);setNotice("Đã xếp hàng đồng bộ. Tải lại trạng thái để xem tiến độ.");}
-    }catch(e){if(active.current){if(e instanceof ApiRequestError && e.status===401)clearSession();
-      else {setCounts(undefined);setError("Chưa xác nhận được yêu cầu đồng bộ. Hãy tải lại trạng thái.");}}}
-    finally{flight.current=false;if(active.current)setSending(false);}
-  }
-
   const format=new Intl.DateTimeFormat("vi-VN",{timeZone:course.timezone,dateStyle:"short",timeStyle:"short"});
   return <section aria-label="Lời mời theo khóa học">
 
     {error&&<p role="alert">{error}</p>}
-    {notice&&<p role="status">{notice}</p>}
     {loading&&<p role="status">Đang tải trạng thái lời mời…</p>}
     <div className={styles.toolbar}>
-      {counts&&<button className="ui-button ui-button-primary" disabled={sending||loading} onClick={()=>void queue()}>
-        {sending?"Đang gửi yêu cầu…":"Đồng bộ lời mời"}</button>}
-      <button className="ui-button ui-button-secondary" disabled={loading||sending} onClick={()=>{
-        setLoading(true);setError("");setNotice("");setSummary(undefined);setCounts(undefined);
+      <button className="ui-button ui-button-secondary" disabled={loading} onClick={()=>{
+        setLoading(true);setError("");setSummary(undefined);setCounts(undefined);
         refresh(v=>v+1);
       }}>Tải lại trạng thái lời mời</button>
     </div>
@@ -87,7 +66,7 @@ function InvitationPanel({course,session,connected}:Props & {connected:boolean})
         <div><dt>Buổi sắp tới đã lên lịch</dt><dd>{summary.sessions.filter(s=>s.status==="SCHEDULED").length}</dd></div>
         {counts&&Object.entries({"Đã đồng bộ":counts.synchronizedSessions})
           .map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
-      {!summary.invitationsEnabled?<p>Tính năng gửi lời mời đang tắt.</p>:course.status!=="PUBLISHED"?<p>Chỉ có thể đồng bộ khóa học đã công bố.</p>:!connected&&<p>Cần kết nối Google và bật đồng bộ để quản lý lời mời.</p>}
+      {!summary.invitationsEnabled?<p>Tính năng gửi lời mời đang tắt.</p>:course.status!=="PUBLISHED"?<p>Chỉ có thể đồng bộ khóa học đã công bố.</p>:!connected?<p>Cần kết nối Google và bật đồng bộ để gửi lời mời.</p>:<p>Lời mời được đồng bộ tự động cho học viên đã xác nhận thanh toán và đang học khóa này.</p>}
     </>}
     {counts&&(counts.pending>0||counts.failed>0)&&<details><summary>Tiến độ · {counts.pending} chờ · {counts.failed} lỗi</summary><dl>
       <div><dt>Chờ đồng bộ</dt><dd>{counts.pending}</dd></div><div><dt>Đồng bộ lỗi</dt><dd>{counts.failed}</dd></div>
@@ -97,6 +76,6 @@ function InvitationPanel({course,session,connected}:Props & {connected:boolean})
       <ul className={styles.list}>{summary.sessions.map(s=><li key={s.number}><div><strong>Buổi {s.number} · {s.status==="SCHEDULED"?"Đã lên lịch":"Đã hủy"}</strong>
       <p>{format.format(new Date(s.start))} – {format.format(new Date(s.end))} ({course.timezone})</p>
       {s.syncState&&<span>{{SYNCED:"Đã đồng bộ",PENDING:"Chờ đồng bộ",FAILED:"Đồng bộ lỗi"}[s.syncState]}</span>}</div></li>)}</ul>}</>}
-    {summary&&<><p>{summary.remindersEnabled?"Đã bật nhắc lịch qua email.":"Nhắc lịch qua email đang tắt."} Nhắc trước khoảng 15 phút.</p></>}
+    {summary&&<p>{summary.remindersEnabled?"Đã bật email nhắc học viên trước buổi học 15 phút.":"Nhắc lịch qua email đang tắt."}</p>}
   </section>;
 }

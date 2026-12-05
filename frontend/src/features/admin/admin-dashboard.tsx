@@ -29,7 +29,7 @@ export function AdminDashboard({sectionName,reviewId}:{sectionName?:string;revie
   useEffect(() => { if (!session && !logoutNotice) router.replace("/login?next=/admin/dashboard"); }, [session, router, logoutNotice]);
   if (!session) return <main className={styles.gate} role="status">Đang chuyển đến trang đăng nhập…</main>;
   if (session.account.role !== "ADMIN" || !session.account.emailVerified) return <main className={styles.gate}><h1>Không có quyền truy cập</h1><p>Trang này dành cho quản trị viên đủ điều kiện.</p><Link href="/account">Về tài khoản</Link></main>;
-  return <AdminView key={`${session.accessToken}:${sectionName ?? ""}:${reviewId ?? ""}`} initialSection={navigation.find(([key])=>key===sectionName)?.[0] ?? "overview"} reviewId={reviewId} />;
+  return <AdminView key={session.accessToken + ":" + (sectionName ?? "")} initialSection={navigation.find(([key])=>key===sectionName)?.[0] ?? "overview"} reviewId={reviewId} />;
 }
 
 function AdminView({initialSection,reviewId}:{initialSection:Section;reviewId?:string}) {
@@ -61,10 +61,10 @@ function AdminView({initialSection,reviewId}:{initialSection:Section;reviewId?:s
         <section className={styles.card}><span className={styles.badge}>Đã kết nối chức năng</span><h2>Xét duyệt hồ sơ gia sư</h2><p>Xem hồ sơ, phê duyệt hoặc từ chối qua hệ thống xét duyệt hiện có.</p><button className="auth-primary" onClick={() => setSection("reviews")}>Mở danh sách chờ xét duyệt</button></section>
       </>}
       {section === "account" && <AccountWorkspace embeddedPanel="settings" dashboardPanel="password"/>}
-      {section === "reviews" && <AdminApplications session={session} busy={busy} run={run} />}
+      {section === "reviews" && <AdminApplications session={session} busy={busy} run={run} message={message} />}
       {section === "users" && <AdminUsers session={session}/> }
       {section === "categories" && <AdminCategories session={session} busy={busy} run={run} />}
-      {section === "receiving" && <div className={styles.card}><AdminReviews key={reviewId ?? "queue"} session={session} id={reviewId}/></div>}
+      {section === "receiving" && <AdminReviews session={session} id={reviewId}/>}
       {section === "courses" && <AdminCourses session={session}/>}
       {section === "statistics" && <AdminAnalytics session={session} payments/>}
   </DashboardLayout>;

@@ -10,7 +10,10 @@ import java.util.*;
 import java.util.concurrent.*;
 import com.englishlearning.features.reminder.SessionReminderWorker;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.mail.SimpleMailMessage;
+import jakarta.mail.Multipart;
+import jakarta.mail.internet.InternetAddress;
+import jakarta.mail.internet.MimeMessage;
+import org.springframework.mail.javamail.JavaMailSenderImpl;
 import org.springframework.mail.javamail.JavaMailSender;
 import static org.mockito.Mockito.*;
 import org.flywaydb.core.Flyway;
@@ -85,9 +88,16 @@ class PaymentPersistenceTests {
         sql("INSERT INTO teacher_payment_accounts(id,teacher_id,bank_code,bank_bin,bank_name,account_number,account_holder_name,provider,status,review_status,qr_object,qr_sha256,qr_size,submission_key,request_sha256,created_at,updated_at) VALUES ("+id+",1,'VCB','970436','Bank','"+number+"','Teacher','VIETQR','INACTIVE','PENDING','"+key+".png',repeat('a',64),100,'"+key+"',repeat('b',64),now(),now())");
     }
     long reserve(){return enrollments.create(3,200).enrollment().id().value();}
+    private static JavaMailSender capturingReminderSender() {
+        var sender=mock(JavaMailSender.class);
+        var factory=new JavaMailSenderImpl();
+        when(sender.createMimeMessage()).thenAnswer(invocation -> factory.createMimeMessage());
+        return sender;
+    }
+
     private SessionReminderWorker reminderWorker(JavaMailSender sender) {
         return new SessionReminderWorker(context.getBean(JdbcTemplate.class),sender,"sender@example.invalid",
-                java.net.URI.create("https://site.example.invalid"));
+                java.net.URI.create("https://site.example.invalid"), Optional.empty());
     }
 
     @Test void adminAnalyticsCountsPersistedPaymentsWithoutJoinDuplicationAndUsesVietnamDates() {
@@ -232,23 +242,70 @@ class PaymentPersistenceTests {
             db.update("UPDATE users SET locked=true WHERE id=3");
             assertTrue(worker.deliverOne());
             verifyNoInteractions(smtp);
+            db.update("UPDATE users SET locked=false WHERE id=3");
+            verifyScopedReminderDelivery(db);
         });
+    }
+
+    private void verifyScopedReminderDelivery(JdbcTemplate db) {
+        long selected=db.queryForObject("SELECT id FROM sessions WHERE course_id=200 AND session_number=1",Long.class);
+        db.update("UPDATE sessions SET scheduled_start_at=now()+interval '14 minutes' WHERE id=?",selected);
+        db.update("UPDATE courses SET session_count=2 WHERE id=200");
+        long otherSession=db.queryForObject("""
+                INSERT INTO sessions(course_id,session_number,scheduled_start_at,scheduled_end_at,status,created_at,updated_at)
+                VALUES (200,2,now()+interval '8 hours',now()+interval '9 hours','SCHEDULED',now(),now()) RETURNING id
+                """,Long.class);
+        db.update("""
+                INSERT INTO student_session_reminders(session_id,student_id,starts_at,schedule_version,due_at,next_attempt,state,attempted_at)
+                VALUES (?,4,now()+interval '14 minutes',0,now(),now()-interval '1 hour','PENDING',NULL),
+                       (?,4,now()+interval '8 hours',0,now(),now(),'SENDING',now()-interval '6 minutes')
+                """,selected,otherSession);
+        var sender=capturingReminderSender();
+        var review=new com.englishlearning.features.googlecalendar.LessonDeliveryReview(1,200,selected,3,
+                "organizer@example.invalid","student@example.invalid");
+        var scoped=new SessionReminderWorker(db,sender,"sender@example.invalid",java.net.URI.create("https://site.example.invalid"),
+                Optional.of(review));
+        scoped.tick(); // No connected organizer.
+        verifyNoInteractions(sender);
+        db.update("""
+                INSERT INTO google_calendar_connections(user_id,google_subject,google_email,granted_scopes,refresh_ciphertext,key_id,status,connected_at)
+                VALUES (1,'fixture-subject','organizer@example.invalid','fixture-scope','fake-encrypted-value','fixture-key','CONNECTED',now())
+                """);
+        scoped.reconcile();
+        db.update("UPDATE users SET email='unapproved@example.invalid' WHERE id=3");
+        assertTrue(scoped.deliverOne()); // Recipient changed after queuing.
+        verifyNoInteractions(sender);
+        db.update("UPDATE users SET email='student@example.invalid' WHERE id=3");
+        scoped.reconcile();
+        db.update("UPDATE google_calendar_connections SET google_email='other@example.invalid' WHERE user_id=1");
+        assertTrue(scoped.deliverOne()); // Organizer changed after queuing.
+        verifyNoInteractions(sender);
+        db.update("UPDATE google_calendar_connections SET google_email='organizer@example.invalid' WHERE user_id=1");
+        scoped.tick();
+        scoped.tick();
+        var mail=org.mockito.ArgumentCaptor.forClass(MimeMessage.class);
+        verify(sender).send(mail.capture());
+        assertEquals("student@example.invalid",InternetAddress.toString(assertDoesNotThrow(() -> mail.getValue().getAllRecipients())));
+        assertEquals(0,db.queryForObject("SELECT count(*) FROM student_session_reminders WHERE session_id=? AND student_id=3",Integer.class,otherSession));
+        assertEquals("PENDING",db.queryForObject("SELECT state FROM student_session_reminders WHERE session_id=? AND student_id=4",String.class,selected));
+        assertEquals("SENDING",db.queryForObject("SELECT state FROM student_session_reminders WHERE session_id=? AND student_id=4",String.class,otherSession));
     }
 
     @Test void concurrentReminderClaimsRetryOnlyKnownRejectionsAndSurviveRestart() throws Exception {
         long enrollment=reserve();
         long payment=payments.create(3,enrollment).payment().id().value();
-        var smtp=mock(JavaMailSender.class);
+        var smtp=capturingReminderSender();
         var worker=reminderWorker(smtp);
         var pool=Executors.newFixedThreadPool(2);
         try {
             sql("UPDATE users SET email_verified=true WHERE id=3");
             sql("UPDATE enrollments SET status='ACTIVE',enrolled_at=now() WHERE id="+enrollment);
             sql("UPDATE payments SET status='CONFIRMED',confirmed_at=now() WHERE id="+payment);
-            sql("UPDATE sessions SET scheduled_start_at=now()+interval '14 minutes',scheduled_end_at=now()+interval '1 hour' WHERE course_id=200");
+            sql("UPDATE courses SET timezone='America/New_York' WHERE id=200");
+            sql("UPDATE sessions SET title='Luyện nghe https://meet.google.com/example',scheduled_start_at=now()+interval '14 minutes',scheduled_end_at=now()+interval '1 hour' WHERE course_id=200");
             worker.reconcile();
             doThrow(new org.springframework.mail.MailAuthenticationException("synthetic")).doNothing()
-                    .when(smtp).send(any(SimpleMailMessage.class));
+                    .when(smtp).send(any(MimeMessage.class));
             assertTrue(worker.deliverOne());
             assertFalse(worker.deliverOne());
             sql("UPDATE student_session_reminders SET next_attempt=now() WHERE state='PENDING'");
@@ -258,17 +315,23 @@ class PaymentPersistenceTests {
             var second=pool.submit(send);
             assertNotEquals(first.get(15,TimeUnit.SECONDS),second.get(15,TimeUnit.SECONDS));
             assertEquals(1,count("SELECT count(*) FROM student_session_reminders WHERE state='SENT' AND attempts=2"));
-            var messages=org.mockito.ArgumentCaptor.forClass(SimpleMailMessage.class);
+            var messages=org.mockito.ArgumentCaptor.forClass(MimeMessage.class);
             verify(smtp,times(2)).send(messages.capture());
             var message=messages.getValue();
-            assertArrayEquals(new String[]{"student@example.invalid"},message.getTo());
-            assertTrue(message.getText().contains(text("SELECT to_char(s.scheduled_start_at AT TIME ZONE c.timezone,'HH24:MI DD/MM/YYYY') FROM sessions s JOIN courses c ON c.id=s.course_id WHERE c.id=200")+" (Asia/Ho_Chi_Minh)"));
-            assertTrue(message.getText().contains("https://site.example.invalid/student/dashboard/schedule"));
-            assertFalse(message.getText().contains("meet.google.com"));
+            assertEquals("student@example.invalid",InternetAddress.toString(message.getAllRecipients()));
+            String plain=(String)((Multipart)message.getContent()).getBodyPart(0).getContent();
+            String localTime=text("SELECT to_char(scheduled_start_at AT TIME ZONE 'Asia/Ho_Chi_Minh','HH24:MI \"ngày\" DD/MM/YYYY') FROM sessions WHERE course_id=200");
+            String sessionLink=text("SELECT to_char(scheduled_start_at AT TIME ZONE 'Asia/Ho_Chi_Minh','YYYY-MM-DD')||'#session-'||id FROM sessions WHERE course_id=200");
+            assertTrue(plain.contains("Khóa học: Payment fixture"));
+            assertTrue(plain.contains("Buổi học: Buổi 1 — Luyện nghe [liên kết]"));
+            assertTrue(plain.contains(localTime+" (giờ Việt Nam)"));
+            assertTrue(plain.contains("https://site.example.invalid/student/dashboard/schedule?day="+sessionLink));
+            assertFalse(plain.contains("meet.google.com"));
             worker.tick();
+            verify(smtp,times(2)).createMimeMessage();
             verifyNoMoreInteractions(smtp);
             sql("UPDATE sessions SET scheduled_start_at=scheduled_start_at-interval '1 minute' WHERE course_id=200");
-            doThrow(new org.springframework.mail.MailSendException("synthetic")).when(smtp).send(any(SimpleMailMessage.class));
+            doThrow(new org.springframework.mail.MailSendException("synthetic")).when(smtp).send(any(MimeMessage.class));
             worker.tick();
             assertEquals(1,count("SELECT count(*) FROM student_session_reminders WHERE state='UNKNOWN'"));
             sql("UPDATE sessions SET scheduled_start_at=scheduled_start_at-interval '1 minute' WHERE course_id=200");
@@ -276,9 +339,9 @@ class PaymentPersistenceTests {
             sql("UPDATE student_session_reminders SET state='SENDING',attempts=1,attempted_at=now()-interval '6 minutes' WHERE state='PENDING'");
             reminderWorker(smtp).tick();
             assertEquals(2,count("SELECT count(*) FROM student_session_reminders WHERE state='UNKNOWN'"));
-            verify(smtp,times(3)).send(any(SimpleMailMessage.class));
+            verify(smtp,times(3)).send(any(MimeMessage.class));
             sql("UPDATE sessions SET scheduled_start_at=scheduled_start_at-interval '1 minute' WHERE course_id=200");
-            doThrow(new org.springframework.mail.MailAuthenticationException("synthetic")).when(smtp).send(any(SimpleMailMessage.class));
+            doThrow(new org.springframework.mail.MailAuthenticationException("synthetic")).when(smtp).send(any(MimeMessage.class));
             worker.tick();
             for (int attempt=2;attempt<=3;attempt++) {
                 sql("UPDATE student_session_reminders SET next_attempt=now() WHERE state='PENDING'");
@@ -286,11 +349,12 @@ class PaymentPersistenceTests {
             }
             worker.tick();
             assertEquals(1,count("SELECT count(*) FROM student_session_reminders WHERE state='FAILED' AND attempts=3"));
-            verify(smtp,times(6)).send(any(SimpleMailMessage.class));
+            verify(smtp,times(6)).send(any(MimeMessage.class));
         } finally {
             pool.shutdownNow();
             sql("DELETE FROM student_session_reminders");
-            sql("UPDATE sessions SET scheduled_start_at='"+START.plusSeconds(3600)+"',scheduled_end_at='"+START.plusSeconds(7200)+"' WHERE course_id=200");
+            sql("UPDATE courses SET timezone='Asia/Ho_Chi_Minh' WHERE id=200");
+            sql("UPDATE sessions SET title=NULL,scheduled_start_at='"+START.plusSeconds(3600)+"',scheduled_end_at='"+START.plusSeconds(7200)+"' WHERE course_id=200");
             sql("UPDATE users SET email_verified=false WHERE id=3");
         }
     }

@@ -7,18 +7,18 @@ const cases = [
   ["PENDING","Đang đồng bộ lịch học"],
   ["FAILED","Đồng bộ thất bại, vui lòng thử lại"],
 ] as const;
-for (const role of ["TEACHER","STUDENT"] as const) for (const [status,message] of cases) {
-  test(`@calendar-sync-review ${role} ${status}`,async ({page},info)=>{
-    const fixture=await googleFixture(page,role);
+for (const [status,message] of cases) {
+  test(`@calendar-sync-review Teacher ${status}`,async ({page},info)=>{
+    const fixture=await googleFixture(page);
     fixture.status="CONNECTED";
     fixture.sync={state:status,pending:Number(status==="PENDING"),failed:Number(status==="FAILED"),
       lastSuccess:status==="SYNCED"?"2026-10-18T01:30:00Z":null};
-    const panel=await openGoogle(page,role);
+    const panel=await openGoogle(page);
     await expect(panel.getByText(message,{exact:true})).toBeVisible();
     await expect(panel.getByText(/lời nhắc trước 15 phút trong Google Calendar/)).toBeVisible();
     await expect(panel.getByRole("link",{name:/Google Meet/})).toHaveCount(0);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-    await captureReview(page,info,`${role.toLowerCase()}-sync-${status.toLowerCase()}`);
+    await captureReview(page,info,`teacher-sync-${status.toLowerCase()}`);
     if(status==="FAILED"){
       await panel.getByRole("button",{name:"Thử đồng bộ lại"}).click();
       await expect(panel.getByText("Đang đồng bộ lịch học",{exact:true})).toBeVisible();
@@ -34,7 +34,7 @@ test("connection backfill is pending until the server reports success",async ({p
   fixture.sync={state:"PENDING",pending:2,failed:0,lastSuccess:null};
   await panel.getByRole("button",{name:"Kết nối Google Calendar",exact:true}).click();
   const account=page.getByRole("region",{name:"Kết nối Google Calendar",exact:true});
-  await expect(account.getByText("Đã kết nối Google Calendar.",{exact:true})).toBeVisible();
+  await expect(account.getByText("Đã kết nối",{exact:true})).toBeVisible();
   await expect(page).toHaveURL(/\/teacher$/);
   await expect(account.getByText("Đang đồng bộ lịch học",{exact:true})).toBeVisible();
   await expect(account.getByText("Đã đồng bộ Google Calendar",{exact:true})).toHaveCount(0);

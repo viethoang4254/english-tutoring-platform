@@ -15,6 +15,3 @@ export function tuitionLabel(amount: string, exact = false) {
 export function courseDate(value: string) { return value.split('-').reverse().join('/'); }
 export const courseTimeZoneLabel = (zone: string) => zone === "Asia/Ho_Chi_Minh" ? "Giờ Việt Nam" : zone;
 export const enrollmentStatus = (open: boolean | undefined) => open === true ? "Đang nhận đăng ký" : "Hiện không nhận đăng ký";
-export function searchText(value: string) {
-  return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toLowerCase().trim();
-}

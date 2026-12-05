@@ -1,5 +1,4 @@
 import { expect, type Page } from "@playwright/test";
-import { openStudentNavigation } from "./student-navigation";
 import { calendarPage } from "./student-calendar";
 
 export async function googleFixture(page: Page, role: "STUDENT" | "TEACHER" = "TEACHER") {
@@ -41,17 +40,12 @@ export async function googleFixture(page: Page, role: "STUDENT" | "TEACHER" = "T
   });
   return state;
 }
-export async function openGoogle(page: Page, role: "STUDENT" | "TEACHER" = "TEACHER") {
+export async function openGoogle(page: Page) {
   await page.goto("/login");
   await page.getByLabel("Email", { exact: true }).fill("synthetic@example.test");
   await page.getByLabel("Mật khẩu", { exact: true }).fill("synthetic-password");
   await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
-  await expect(page).toHaveURL(role === "STUDENT" ? /\/student\/dashboard$/ : /\/teacher$/);
-  if(role==="STUDENT"){
-    await openStudentNavigation(page);
-    await page.getByRole("navigation",{name:"Điều hướng học viên",exact:true}).getByRole("link",{name:"Lịch học",exact:true}).click();
-    await expect(page).toHaveURL(/\/student\/dashboard\/schedule$/);
-  }
+  await expect(page).toHaveURL(/\/teacher$/);
   return openGoogleModal(page);
 }
 export async function openGoogleModal(page:Page){

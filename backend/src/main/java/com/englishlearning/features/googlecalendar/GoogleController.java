@@ -50,7 +50,9 @@ public class GoogleController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(sync.invitationStatus(actor.id(),course));
     }
     @PostMapping("/connect") public ResponseEntity<?> connect(@AuthenticationPrincipal AccountPrincipal actor,HttpServletRequest request){
-        noInput(request);var start=service.start(actor.id());
+        noInput(request);
+        settings.requireLocalBrowserHost(request.getServerName(), request.getHeader(HttpHeaders.ORIGIN));
+        var start=service.start(actor.id());
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).header(HttpHeaders.SET_COOKIE,binding(start.browserBinding(),600)).body(Map.of("authorizationUrl",start.authorizationUrl()));
     }
     @DeleteMapping public ResponseEntity<?> disconnect(@AuthenticationPrincipal AccountPrincipal actor,HttpServletRequest request){

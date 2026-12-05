@@ -5,9 +5,11 @@ import com.englishlearning.features.course.repository.CourseRepository;
 import com.englishlearning.features.course.repository.CourseRepository.Offer;
 import com.englishlearning.features.paymentaccount.service.BankDirectory;
 import com.englishlearning.features.paymentaccount.service.ReceivingFailure;
+import java.text.Normalizer;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,10 +26,15 @@ public class PublicCourseService {
     }
     public record Page(List<PublicCourseDto> items,int page,int size,boolean hasNext) {}
     public Page list(int page,int size) { return list(page,size,null); }
-    public Page list(int page,int size,Long categoryId) {
+    public Page list(int page,int size,Long categoryId) { return list(page,size,categoryId,null); }
+    public Page list(int page,int size,Long categoryId,String search) {
         if(page<0 || size<1 || size>100 || (long)page*size>Integer.MAX_VALUE)throw invalid();
         var now=clock.instant();
-        var rows=courses.publicList(page,size,categoryId,now);
+        if(search!=null && (search.length()>160 || search.indexOf('\0')>=0))throw invalid();
+        String terms=search==null?"":Normalizer.normalize(search,Normalizer.Form.NFD)
+            .replaceAll("[\u0300-\u036f]","").replace('đ','d').replace('Đ','d').toLowerCase(Locale.ROOT)
+            .replaceAll("(?U)\\s+"," ").strip();
+        var rows=courses.publicList(page,size,categoryId,terms,now);
         return new Page(rows.stream().limit(size).map(row->publicCourse(row,now)).toList(),page,size,rows.size()>size);
     }
     public PublicCourseDto.Detail get(long id) {

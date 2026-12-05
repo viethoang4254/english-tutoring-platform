@@ -36,10 +36,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const callback = restoreGoogleReturn();
     if (callback) void callback.then(result => {
       if (!active) return;
-      if (result && (result.session.account.role === "STUDENT" || result.session.account.role === "TEACHER")) {
+      if (result?.session.account.role === "TEACHER") {
         setSession(result.session);
         setGoogleOutcome(result.outcome);
-        router.replace(result.session.account.role === "STUDENT" ? "/student/dashboard/schedule" : "/teacher");
+        router.replace("/teacher");
       }
       else setReturnFailed(true);
       setRestoring(false);
