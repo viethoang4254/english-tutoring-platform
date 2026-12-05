@@ -1,0 +1,34 @@
+import { openStudentNavigation } from "../support/student-navigation";
+import { expect, test } from '@playwright/test';
+for (const entry of ['/login', '/']) test(`Student login from ${entry} establishes session before redirect and logout protects dashboard`, async ({page}) => {
+ let fail = true; let refreshes = 0;
+ await page.route('**/api/v1/**', async route => {
+  const path = new URL(route.request().url()).pathname;
+  if(path.endsWith('/csrf')) return route.fulfill({json:{token:'test-csrf'}});
+  if(path.endsWith('/login')) return route.fulfill(fail ? {status:401,json:{code:'INVALID_CREDENTIALS'}} : {json:{accessToken:'test-access',tokenType:'Bearer'}});
+  if(path.endsWith('/users/me')) return route.fulfill({json:{id:'1',role:'STUDENT',emailVerified:false}});
+  if(path.endsWith('/profile')) return route.fulfill({json:{fullName:'Học viên thử nghiệm',email:'student@example.test'}});
+  if(path.endsWith('/refresh')) refreshes++;
+  return route.fulfill({status:204});
+ });
+ await page.goto(entry);
+ if(entry==='/') await page.getByRole('button',{name:'Tài khoản',exact:true}).click();
+ await page.getByLabel('Email',{exact:true}).fill('student@example.test');
+ await page.getByLabel('Mật khẩu',{exact:true}).fill('password');
+ await page.getByRole('button',{name:'Đăng nhập',exact:true}).click();
+ await expect(page.getByRole('button',{name:'Đăng nhập',exact:true})).toBeEnabled();
+ await expect(page).toHaveURL(new RegExp(entry === '/' ? '/$' : '/login$'));
+ fail=false;
+ await page.getByRole('button',{name:'Đăng nhập',exact:true}).click();
+ await expect(page).toHaveURL(/\/student\/dashboard$/);
+ await expect(page.getByRole('heading',{name:/Xin chào,/})).toBeVisible();
+ await expect(page.getByRole('contentinfo')).toHaveCount(0);
+ await openStudentNavigation(page);
+ await page.getByRole('link',{name:'Hồ sơ và cài đặt',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'Hồ sơ và cài đặt',exact:true})).toBeVisible();
+ await openStudentNavigation(page);
+ await page.getByRole('button',{name:'Đăng xuất',exact:true}).click();
+ await expect(page).toHaveURL(/\/login(?:\?|$)/);
+ await expect(page.getByLabel('Email',{exact:true})).toBeVisible();
+ expect(refreshes).toBe(0);
+});

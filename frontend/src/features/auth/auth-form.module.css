@@ -1,0 +1,24 @@
+.form.form {color:var(--ui-ink);border-radius:8px;box-shadow:var(--ui-shadow);border:1px solid var(--ui-border);padding:28px 32px;background:var(--ui-surface)}
+.login.login {max-width:440px}
+.form h2 {font-size:26px;letter-spacing:-.035em;margin-bottom:10px;line-height:1.25}
+.form .intro {color:var(--ui-muted);font-size:14px;margin:0 0 24px}
+.form label {font-size:14px;font-weight:600}
+.form input:not([type=checkbox]),.form textarea {border-radius:5px;padding:11px 12px!important;font-size:15px}
+.form :global(.password-input) {border-radius:5px;padding-left:0}
+.form :global(.password-input)>span {display:none}
+.form :global(.auth-primary) {min-height:44px;border-radius:5px;background:var(--ui-accent);margin-top:18px;font-size:15px}
+.form :global(.auth-primary):hover {background:var(--ui-accent)}
+.form :global(.auth-switch) {font-size:14px;margin:22px 0 0;color:var(--ui-muted)}
+.form :focus-visible {outline:2px solid var(--ui-accent);outline-offset:3px}
+.options {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:14px;font-size:13px}
+.form .options label {display:inline-flex;align-items:center;gap:8px;min-height:44px;margin:0;font-weight:400;cursor:pointer}
+.form .options input {width:18px;height:18px;min-height:0;flex:none;margin:0;padding:0;accent-color:var(--ui-accent);cursor:pointer}
+.login :global(.password-input) input:placeholder-shown + :global(.password-clear) {display:none}
+.login :global(.password-input) input::-ms-reveal,.login :global(.password-input) input::-ms-clear {display:none}
+.login :global(.password-input) button {width:44px;height:44px;padding:0;border-radius:5px;color:var(--ui-muted);cursor:pointer}
+.login :global(.password-input) button:hover:enabled {color:var(--ui-accent);background:var(--ui-bg)}
+.login :global(.password-input) button:active:enabled {background:var(--ui-border)}
+.login :global(.password-input) button:focus-visible {outline:2px solid var(--ui-accent);outline-offset:-3px}
+.login :global(.password-input) button:disabled,.form .options input:disabled {opacity:.55;cursor:default}
+.form [role=status]:not(:empty) {background:var(--ui-bg);border-left:3px solid var(--ui-accent);padding:10px 12px;font-size:14px;overflow-wrap:anywhere}
+@media(max-width:600px){.form.form {padding:24px 18px}.form :global(.registration-grid) {grid-template-columns:1fr}.options {gap:14px}}

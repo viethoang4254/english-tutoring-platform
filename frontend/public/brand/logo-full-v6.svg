@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 270 68" width="270" height="68">
+  <defs>
+    <clipPath id="c">
+      <path d="M16 4H30A14 14 0 0 1 44 18V24A14 14 0 0 1 30 38H22L12 47V38H16A14 14 0 0 1 2 24V18A14 14 0 0 1 16 4Z"/>
+    </clipPath>
+  </defs>
+  <path d="M16 4H30A14 14 0 0 1 44 18V24A14 14 0 0 1 30 38H22L12 47V38H16A14 14 0 0 1 2 24V18A14 14 0 0 1 16 4Z" fill="#1B8A66"/>
+  <path transform="translate(68,18) scale(-1,1)" d="M16 4H30A14 14 0 0 1 44 18V24A14 14 0 0 1 30 38H22L12 47V38H16A14 14 0 0 1 2 24V18A14 14 0 0 1 16 4Z" fill="#F5B83D"/>
+  <g clip-path="url(#c)">
+    <path transform="translate(68,18) scale(-1,1)" d="M16 4H30A14 14 0 0 1 44 18V24A14 14 0 0 1 30 38H22L12 47V38H16A14 14 0 0 1 2 24V18A14 14 0 0 1 16 4Z" fill="#14332A"/>
+  </g>
+  <text x="86" y="36" font-family="Segoe UI, Arial, sans-serif" font-size="25" font-weight="800" fill="#14332A">TIẾNG ANH</text>
+  <text x="87" y="54" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="600" letter-spacing="2.6" fill="#6B7280">CÙNG GIA SƯ</text>
+</svg>
