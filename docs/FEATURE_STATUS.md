@@ -63,7 +63,7 @@ Each current active task appears exactly once below. Responsibilities and readin
 | TASK-026 | Admin transaction/status monitoring and refund verification | TODO | TODO | No implementation evidence. Applicable prerequisites/gates remain in TASK_BREAKDOWN. |
 | TASK-027 | Admin operational statistics | IN_PROGRESS | IN_PROGRESS | Admin Batch 3 source and hosted coverage prepared; hosted verification pending. See Batch 3 evidence below. |
 | TASK-028 | Tutoring cross-feature E2E and release verification | TODO | TODO | No implementation evidence. Applicable prerequisites/gates remain in TASK_BREAKDOWN. |
-| TASK-029 | Deployment and operational readiness | BLOCKED | DEFERRED | No implementation evidence; see Section 5. |
+| TASK-029 | Deployment and operational readiness | IN_PROGRESS | DEFERRED | Vercel and Render configuration prepared in `frontend/next.config.mjs`, `backend/Dockerfile` and [PRODUCTION_CONFIGURATION.md](PRODUCTION_CONFIGURATION.md). Hosted runtime verification and deployment approval remain pending. |
 | TASK-030 | Safe continuous build/test verification | TODO | TODO | No implementation evidence. Applicable prerequisites/gates remain in TASK_BREAKDOWN. |
 | TASK-031 | Reconcile downstream tracking and operational guidance | DONE | TODO | Documentation acceptance passed; see Section 8, TASK-031. |
 | TASK-032 | Teacher registration and controlled onboarding | DONE | DEFERRED | Accepted 2026-10-14: mandatory registration, review, status and resubmission criteria passed; see final acceptance matrix in Section 8. |
@@ -130,13 +130,13 @@ table, runtime integration or executed migration test is claimed.
 
 ## 5. Blocked / Deferred-Readiness Work
 
-The following core implementation cannot proceed until the named decisions are approved. Each task is BLOCKED in the live ledger and DEFERRED in TASK_BREAKDOWN planning. Preparing independent prerequisites does not resolve its central gate.
+The following gates remain open. The live ledger records the current status of each task while the remaining work is deferred in TASK_BREAKDOWN.
 
 | Task | Current blocker / required decision |
 |---|---|
 | TASK-018 | G-PROGRESS/G-RESULT: derived representation is settled; formulas, result availability and applicable API contracts remain open. |
 | TASK-022 | G-PAYMENT/G-CONFIRMATION/G-OUTCOME/G-PAYEFFECT: payment-specific dynamic VietQR and automatic evidence or audited owning-Teacher manual attestation are approved directions, not implemented capabilities. Provider/multi-account support, audit/oversight, expiry/retry/late and refund policy/workflow remain OPEN. |
-| TASK-029 | G-DEPLOY: approve production hosting, secrets and operational/release procedures. |
+| TASK-029 | G-DEPLOY: approve deployment, compute plan and runtime secrets. Complete hosted verification before opening production traffic. |
 | TASK-037 | G-TIME/G-RECURRENCE/G-SESSION: ISO weekly generation, IANA timezone, fixed unique numbering and no-replacement cancellation settled; DST/cutoff and operation exceptions remain open. |
 | TASK-041 | G-RECEIVING/G-PAYMENT: Teacher personal accounts, history and one ACTIVE are approved. Account ownership, verification and reconciliation connectivity are distinct; verification method and supported multi-Teacher integration remain OPEN and unimplemented; conceptual provider fields are omitted. |
 | TASK-043 | G-CALENDAR: organizational synchronization settled; single configured Calendar/event-ID scope settled; execution/retry contracts remain open. |
@@ -169,7 +169,7 @@ The table distinguishes implemented responsibilities from remaining gated work. 
 | Admin / Teacher monitoring | Admin can inspect and edit authorized profile fields, request a verified replacement email, and manage eligible accounts. Admin course oversight has paginated search and Teacher, category and status filters. The Teacher roster and Admin operational counts are available. | TASK-016, TASK-023, TASK-024, TASK-025, TASK-026, TASK-027, TASK-034 |
 | Cross-feature security | Role, ownership, paid enrollment and private document access have HTTP and browser regression coverage. See the evidence for each feature. | TASK-045 |
 | Tutoring E2E | Foundation tests do not prove integrated tutoring journeys. Playwright browser checks remain separate from Spring Boot/JUnit/backend integration tests. | TASK-028 |
-| Deployment / CI | Production hosting is unresolved; no deployment or CI implementation. Safe build/test CI is separate from later release automation. Development Supabase connectivity is not deployment. | TASK-029, TASK-030 |
+| Deployment / CI | Vercel and Render preparation is described in [PRODUCTION_CONFIGURATION.md](PRODUCTION_CONFIGURATION.md). TASK-009 provides isolated acceptance. Hosted production verification and deployment require separate approval. | TASK-029, TASK-030 |
 
 The approved payment path is Course -> owning Teacher -> positive authoritative tuition -> selected Teacher account -> dynamic VietQR Payment -> authenticated automatic evidence or authorized audited Teacher attestation -> capacity-safe Enrollment activation. This is design approval, not implementation. Manual attestation is not independent bank verification; Student screenshots, claims and client statuses never automatically activate access. Client identity, amount and destination are not authoritative. PENDING reserves at most 15 minutes, capped at first Session start; expiry requires explicit renewal, duplicates do not extend it, and own-PENDING cancellation is permitted. Protected content requires eligible ACTIVE Enrollment; unresolved lifecycle access remains denied. TASK-016 remains IN_PROGRESS: Enrollment Backend is implemented and CI-validated at 1ddb8e0; Enrollment frontend and payment-backed Student access remain incomplete. TASK-022 remains BLOCKED; Payment and VietQR are not implemented. Student email-verification eligibility is resolved. Provider, re-entry, refund/access/cutoff, expiry and manual-audit decisions remain OPEN under BR-ENR-001/BR-PAY-009. No platform custody or generic Admin confirmation authority is approved.
 

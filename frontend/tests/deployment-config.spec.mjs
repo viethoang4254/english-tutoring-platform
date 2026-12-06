@@ -2,16 +2,17 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import nextConfig from "../next.config.mjs";
 
-function configure(t, deployment, origin) {
+function configure(t, deployment, origin, rewriteTarget) {
   for (const [key, value] of Object.entries({
-    APP_DEPLOYMENT: deployment, NEXT_PUBLIC_API_ORIGIN: origin,
+    APP_DEPLOYMENT: deployment, NEXT_PUBLIC_API_ORIGIN: origin, API_REWRITE_TARGET_ORIGIN: rewriteTarget,
   })) {
     const original = process.env[key];
     t.after(() => {
       if (original === undefined) delete process.env[key];
       else process.env[key] = original;
     });
-    process.env[key] = value;
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
   }
 }
 
@@ -49,4 +50,32 @@ test("deployment accepts canonical HTTPS DNS, IPv4 and IPv6 origins", (t) => {
 test("local development and the Windows TEST build keep their loopback origin", (t) => {
   configure(t, "", "http://localhost:8081");
   assert.deepEqual(nextConfig(), {});
+});
+
+test("production proxies only the API prefix to the fixed HTTPS backend and disables CDN rewrite caching", async (t) => {
+  configure(t, "production", "https://learn.example.org", "https://backend.onrender.com");
+  const config = nextConfig();
+  assert.deepEqual(await config.rewrites(), [{
+    source: "/api/v1/:path*",
+    destination: "https://backend.onrender.com/api/v1/:path*",
+  }]);
+  assert.deepEqual(await config.headers(), [{
+    source: "/api/v1/:path*",
+    headers: [{ key: "x-vercel-enable-rewrite-caching", value: "0" }],
+  }]);
+});
+
+test("production rejects a rewrite target with invalid origin or a self-rewrite", (t) => {
+  configure(t, "production", "https://learn.example.org", "https://learn.example.org");
+  assert.throws(nextConfig, /must differ/);
+  for (const target of ["http://api.example.org", "https://127.1", "https://api.example.org/api/v1",
+    "https://api.example.org?path=1", "https://user:secret@api.example.org"]) {
+    process.env.API_REWRITE_TARGET_ORIGIN = target;
+    assert.throws(nextConfig, /requires a non-loopback HTTPS API_REWRITE_TARGET_ORIGIN/);
+  }
+});
+
+test("a local rewrite can point to a loopback backend", async (t) => {
+  configure(t, "", "http://127.0.0.1:3000", "http://127.0.0.1:8081");
+  assert.equal((await nextConfig().rewrites())[0].destination, "http://127.0.0.1:8081/api/v1/:path*");
 });

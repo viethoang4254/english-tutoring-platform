@@ -12,18 +12,38 @@ function invalidDeploymentHost(hostname) {
     host.length > 253 || host.split(".").some(label => !dnsLabel.test(label));
 }
 
-export default function nextConfig() {
-  if (process.env.APP_DEPLOYMENT === "production") {
-    const value = process.env.NEXT_PUBLIC_API_ORIGIN;
-    let api;
-    try {
-      api = new URL(value ?? "");
-    } catch {
-      throw new Error("A deployment requires a non-loopback HTTPS NEXT_PUBLIC_API_ORIGIN.");
-    }
-    if (api.protocol !== "https:" || api.port === "0" || invalidDeploymentHost(api.hostname) || value !== api.origin) {
-      throw new Error("A deployment requires a non-loopback HTTPS NEXT_PUBLIC_API_ORIGIN.");
-    }
+function deploymentOrigin(name, allowLocalHttp = false) {
+  const value = process.env[name];
+  const invalid = () => new Error(`A deployment requires a non-loopback HTTPS ${name}.`);
+  let url;
+  try {
+    url = new URL(value ?? "");
+  } catch {
+    throw invalid();
   }
-  return {};
+  const publicHttps = url.protocol === "https:" && !invalidDeploymentHost(url.hostname);
+  const localHttp = allowLocalHttp && url.protocol === "http:" &&
+    ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  if ((!publicHttps && !localHttp) || url.port === "0" || value !== url.origin) throw invalid();
+  return url.origin;
+}
+
+export default function nextConfig() {
+  const production = process.env.APP_DEPLOYMENT === "production";
+  if (!process.env.API_REWRITE_TARGET_ORIGIN) {
+    if (production) deploymentOrigin("NEXT_PUBLIC_API_ORIGIN");
+    return {};
+  }
+  const browserOrigin = deploymentOrigin("NEXT_PUBLIC_API_ORIGIN", !production);
+  const target = deploymentOrigin("API_REWRITE_TARGET_ORIGIN", !production);
+  if (browserOrigin === target) throw new Error("The API rewrite target must differ from the browser origin.");
+  const source = "/api/v1/:path*";
+  return {
+    async rewrites() {
+      return [{ source, destination: `${target}/api/v1/:path*` }];
+    },
+    async headers() {
+      return [{ source, headers: [{ key: "x-vercel-enable-rewrite-caching", value: "0" }] }];
+    },
+  };
 }
